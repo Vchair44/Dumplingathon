@@ -1,0 +1,65 @@
+import type { FieldDef } from '../config/fields';
+
+interface Props {
+  field: FieldDef;
+  value: string | number | null;
+  error?: string;
+  onChange: (v: string | number | null) => void;
+  idPrefix: string;
+}
+
+/** Renders one config-driven field. Add new FieldTypes here. */
+export function FieldInput({ field, value, error, onChange, idPrefix }: Props) {
+  const id = `${idPrefix}-${field.key}`;
+  const label = (
+    <label htmlFor={id} className="field-label">
+      {field.label}
+      {field.required ? <span className="req"> *</span> : <span className="opt"> (optional)</span>}
+    </label>
+  );
+
+  let input;
+  switch (field.type) {
+    case 'text':
+      input = (
+        <input id={id} type="text" value={(value as string) ?? ''} placeholder={field.placeholder}
+          maxLength={field.max} onChange={(e) => onChange(e.target.value)} />
+      );
+      break;
+    case 'textarea':
+      input = (
+        <textarea id={id} rows={2} value={(value as string) ?? ''} placeholder={field.placeholder}
+          maxLength={field.max} onChange={(e) => onChange(e.target.value)} />
+      );
+      break;
+    case 'int':
+      input = (
+        <input id={id} type="number" inputMode="numeric" min={field.min} max={field.max} step={1}
+          value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />
+      );
+      break;
+    case 'rating':
+      input = (
+        <div id={id} className="rating" role="radiogroup" aria-label={field.label}>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button key={n} type="button" role="radio" aria-checked={value === n}
+              className={typeof value === 'number' && n <= value ? 'on' : ''}
+              // Tapping the selected value again clears it (optional ratings only).
+              onClick={() => onChange(value === n && !field.required ? null : n)}>
+              {n}
+            </button>
+          ))}
+        </div>
+      );
+      break;
+  }
+
+  return (
+    <div className={`field ${error ? 'has-error' : ''}`}>
+      {label}
+      {input}
+      {field.help && <div className="help">{field.help}</div>}
+      {error && <div className="error">{error}</div>}
+    </div>
+  );
+}
