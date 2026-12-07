@@ -16,7 +16,7 @@ export function validate(fields: FieldDef[], values: FormValues): FormErrors {
     const raw = values[f.key];
     const isBlank = raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '');
     if (isBlank) {
-      if (f.required) errors[f.key] = 'Required';
+      if (f.required) errors[f.key] = f.type === 'photo' ? 'Photo required' : 'Required';
       continue;
     }
     switch (f.type) {
@@ -32,6 +32,9 @@ export function validate(fields: FieldDef[], values: FormValues): FormErrors {
         else if (f.max !== undefined && n > f.max) errors[f.key] = `At most ${f.max}`;
         break;
       }
+      case 'photo':
+        if (typeof raw !== 'string') errors[f.key] = 'Photo missing';
+        break;
       case 'rating':
         if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > 5) errors[f.key] = 'Pick 1–5';
         break;

@@ -1,4 +1,5 @@
 import type { FieldDef } from '../config/fields';
+import { PhotoInput } from './PhotoInput';
 
 interface Props {
   field: FieldDef;
@@ -6,10 +7,11 @@ interface Props {
   error?: string;
   onChange: (v: string | number | null) => void;
   idPrefix: string;
+  playerId: string;
 }
 
 /** Renders one config-driven field. Add new FieldTypes here. */
-export function FieldInput({ field, value, error, onChange, idPrefix }: Props) {
+export function FieldInput({ field, value, error, onChange, idPrefix, playerId }: Props) {
   const id = `${idPrefix}-${field.key}`;
   const label = (
     <label htmlFor={id} className="field-label">
@@ -37,6 +39,9 @@ export function FieldInput({ field, value, error, onChange, idPrefix }: Props) {
         <input id={id} type="number" inputMode="numeric" min={field.min} max={field.max} step={1}
           value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />
       );
+      break;
+    case 'photo':
+      input = <PhotoInput id={id} playerId={playerId} value={(value as string | null) || null} onChange={onChange} />;
       break;
     case 'rating':
       input = (

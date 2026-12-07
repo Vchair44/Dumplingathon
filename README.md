@@ -82,5 +82,8 @@ src/lib/debug.ts             debug log store (?debug=1)
 src/components/              FieldInput, DumplingForm, DebugPanel
 ```
 
-## Next: Stage 2
+## Stages 2–4
+See **STAGES_2-4.md**: photos, live leaderboard and feed, admin.
+
+## (old) Next: Stage 2
 Leaderboard views (`sum(count)`, `count(distinct name_key)`, filtered on `excluded`), plus a live feed using Supabase Realtime.

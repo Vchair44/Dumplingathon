@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { DUMPLING_FIELDS, MAX_DUMPLINGS_PER_VISIT, VISIT_FIELDS } from '../config/fields';
 import { debugLog } from '../lib/debug';
 import { emptyValues, validate, type FormErrors, type FormValues } from '../lib/formModel';
+import { getUploadsInFlight, subscribeUploads } from '../lib/photos';
 import { uuid } from '../lib/player';
 import { submitVisit } from '../lib/submit';
 import { FieldInput } from './FieldInput';
@@ -33,6 +34,7 @@ export function DumplingForm({ playerId, nickname, disabled, onSubmitted }: Prop
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Idempotency key: kept across retries of the SAME form, regenerated only after success.
   const [clientSubmissionId, setClientSubmissionId] = useState(uuid);
+  const uploading = useSyncExternalStore(subscribeUploads, getUploadsInFlight);
 
   const updateRow = (rowId: string, key: string, v: string | number | null) =>
     setRows((rs) => rs.map((r) => (r.rowId === rowId ? { ...r, values: { ...r.values, [key]: v } } : r)));
@@ -57,7 +59,7 @@ export function DumplingForm({ playerId, nickname, disabled, onSubmitted }: Prop
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return; // invariant: one in-flight request per form
+    if (submitting || uploading > 0) return; // one in-flight request per form; never before photos finish (F3)
 
     const ve = validate(VISIT_FIELDS, visit);
     const re: Record<string, FormErrors> = {};
@@ -98,7 +100,7 @@ export function DumplingForm({ playerId, nickname, disabled, onSubmitted }: Prop
       <section className="card">
         <h2>Restaurant</h2>
         {VISIT_FIELDS.map((f) => (
-          <FieldInput key={f.key} field={f} idPrefix="visit" value={visit[f.key]} error={visitErrors[f.key]}
+          <FieldInput key={f.key} field={f} idPrefix="visit" playerId={playerId} value={visit[f.key]} error={visitErrors[f.key]}
             onChange={(v) => setVisit((s) => ({ ...s, [f.key]: v }))} />
         ))}
         <div className="field">
@@ -121,7 +123,7 @@ export function DumplingForm({ playerId, nickname, disabled, onSubmitted }: Prop
             )}
           </div>
           {DUMPLING_FIELDS.map((f) => (
-            <FieldInput key={f.key} field={f} idPrefix={r.rowId} value={r.values[f.key]} error={rowErrors[r.rowId]?.[f.key]}
+            <FieldInput key={f.key} field={f} idPrefix={r.rowId} playerId={playerId} value={r.values[f.key]} error={rowErrors[r.rowId]?.[f.key]}
               onChange={(v) => updateRow(r.rowId, f.key, v)} />
           ))}
         </section>
@@ -134,8 +136,8 @@ export function DumplingForm({ playerId, nickname, disabled, onSubmitted }: Prop
       )}
 
       {submitError && <div className="banner error-banner">{submitError}</div>}
-      <button type="submit" className="primary wide" disabled={disabled || submitting}>
-        {submitting ? 'Submitting…' : 'Submit'}
+      <button type="submit" className="primary wide" disabled={disabled || submitting || uploading > 0}>
+        {submitting ? 'Submitting…' : uploading > 0 ? `Waiting for ${uploading} photo${uploading === 1 ? '' : 's'}…` : 'Submit'}
       </button>
     </form>
   );
