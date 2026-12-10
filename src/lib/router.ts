@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 
-// Hash routing (#log, #board, #admin): works on Vercel with no rewrite config.
-export type Route = 'log' | 'board' | 'admin';
+// Hash routing (#log, #board, #bingo, #admin): works on Vercel with no rewrite config.
+export type Route = 'log' | 'board' | 'bingo' | 'admin';
 
 function parse(): Route {
   const h = window.location.hash.replace(/^#\/?/, '');
-  return h === 'board' || h === 'admin' ? h : 'log';
+  return h === 'board' || h === 'bingo' || h === 'admin' ? h : 'log';
 }
 
 export function useRoute(): Route {

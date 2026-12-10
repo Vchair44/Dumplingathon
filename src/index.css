@@ -103,3 +103,35 @@ header.top h1 { margin: 0; font-size: 1.3rem; white-space: nowrap; }
 .toggle.off { background: #fee2e2; color: var(--error); }
 .is-excluded { opacity: 0.55; }
 .admin-visit.is-excluded { border-color: var(--error); }
+
+/* ---- Bingo ---- */
+.tabs a { padding: 8px 10px; font-size: 0.9rem; }
+header.top { flex-wrap: wrap; }
+.bingo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0; }
+.sq { position: relative; aspect-ratio: 1; padding: 6px 5px; border: 1px solid var(--border); background: #fff; border-radius: 10px;
+      display: flex; flex-direction: column; align-items: flex-start; text-align: left; overflow: hidden; font-size: 11px; line-height: 1.2; color: var(--ink); }
+.sq:disabled { opacity: 1; cursor: default; }
+.sq-num { font-weight: 800; color: var(--muted); font-size: 10px; margin-bottom: 2px; }
+.sq-text { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.sq-mark { position: absolute; right: 5px; bottom: 3px; font-size: 16px; }
+.sq.done { background: #dcfce7; border-color: #86efac; }
+.sq.done .sq-num { color: var(--ok); }
+.sq.line { background: #bbf7d0; border-color: var(--ok); box-shadow: inset 0 0 0 2px var(--ok); }
+.sq.rejected { background: #fee2e2; border-color: #fca5a5; }
+.bingo-stats { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.9rem; }
+.celebrate { background: linear-gradient(90deg, #fde68a, #fbcfe8, #bfdbfe); font-size: 1.2rem; font-weight: 800; text-align: center; }
+
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+.sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 88vh; overflow: auto; border-radius: 18px 18px 0 0; padding: 16px 16px 28px; }
+.challenge-text { font-size: 1.15rem; font-weight: 600; margin: 8px 0 14px; }
+.danger-bg { background: var(--error); }
+
+.standings { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.standings th { text-align: left; color: var(--muted); font-weight: 600; font-size: 0.8rem; padding: 4px; }
+.standings td { padding: 8px 4px; border-top: 1px solid var(--border); }
+.standings tr { cursor: pointer; }
+.standings tr.me td { background: var(--accent-soft); }
+.standings .who { font-weight: 700; }
+ul.plain { list-style: none; padding: 0; margin: 0; }
+ul.plain li { padding: 4px 0; }
+.feed-entries.card { padding: 8px 14px; }

@@ -13,11 +13,12 @@ import { supabase } from './supabase';
 
 const DEBOUNCE_MS = 400;
 const POLL_MS = 30_000;
-const TABLES = ['restaurant_visits', 'dumpling_entries'] as const;
+const DEFAULT_TABLES = ['restaurant_visits', 'dumpling_entries'];
 
 export type LiveStatus = 'connecting' | 'live' | 'offline';
 
-export function useLiveRefresh(load: () => Promise<void>, label: string): LiveStatus {
+export function useLiveRefresh(load: () => Promise<void>, label: string, tables: string[] = DEFAULT_TABLES): LiveStatus {
+  const tablesKey = tables.join(',');
   const [status, setStatus] = useState<LiveStatus>('connecting');
   const loadRef = useRef(load);
   useEffect(() => { loadRef.current = load; }, [load]);
@@ -52,7 +53,7 @@ export function useLiveRefresh(load: () => Promise<void>, label: string): LiveSt
     void run('mount');
 
     let ch = sb.channel(`live-${label}-${uuid()}`);
-    for (const table of TABLES) {
+    for (const table of tablesKey.split(',')) {
       ch = ch.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => {
         debugLog(`live.${label}.event`, { table, type: p.eventType });
         schedule(`realtime:${table}`);
@@ -73,7 +74,7 @@ export function useLiveRefresh(load: () => Promise<void>, label: string): LiveSt
       document.removeEventListener('visibilitychange', onVis);
       void sb.removeChannel(ch);
     };
-  }, [label]);
+  }, [label, tablesKey]);
 
   return status;
 }

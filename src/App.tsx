@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Admin } from './components/Admin';
+import { Bingo } from './components/Bingo';
 import { Board } from './components/Board';
 import { DebugPanel } from './components/DebugPanel';
 import { DumplingForm } from './components/DumplingForm';
@@ -22,23 +23,27 @@ export default function App() {
       <header className="top">
         <h1>🥟 Dumplingathon</h1>
         <nav className="tabs">
-          <a href="#log" className={route === 'log' ? 'on' : ''}>Log</a>
-          <a href="#board" className={route === 'board' ? 'on' : ''}>Board</a>
+          <a href="#log" className={route === 'log' ? 'on' : ''}>🥟 Log</a>
+          <a href="#board" className={route === 'board' ? 'on' : ''}>🏆 Ranks</a>
+          <a href="#bingo" className={route === 'bingo' ? 'on' : ''}>🎯 Bingo</a>
           {route === 'admin' && <a href="#admin" className="on">Admin</a>}
         </nav>
       </header>
 
       {configError && <div className="banner error-banner">{configError}</div>}
 
-      {/* Log stays mounted (just hidden) so a half-filled form survives a peek at the Board. */}
-      <div hidden={route !== 'log'}>
+      {(route === 'log' || route === 'bingo') && (
         <section className="card">
           <label htmlFor="nickname" className="field-label">Your nickname <span className="req">*</span></label>
           <input id="nickname" type="text" maxLength={40} value={nickname} placeholder="So the leaderboard knows it's you"
             onChange={(e) => setNickname(e.target.value)}
             onBlur={() => { saveNickname(nickname); debugLog('nickname.saved', nickname.trim()); }} />
-          {!nickOk && <div className="help">Enter a nickname to submit.</div>}
+          {!nickOk && <div className="help">Enter a nickname to play.</div>}
         </section>
+      )}
+
+      {/* Log stays mounted (just hidden) so a half-filled form survives a peek at another tab. */}
+      <div hidden={route !== 'log'}>
 
         {success && (
           <div className="banner ok-banner" role="status">
@@ -61,6 +66,7 @@ export default function App() {
       </div>
 
       {route === 'board' && <Board playerId={playerId} />}
+      {route === 'bingo' && <Bingo playerId={playerId} nickname={nickname} nickOk={nickOk} />}
       {route === 'admin' && <Admin />}
 
       {debugEnabled && <DebugPanel playerId={playerId} nickname={nickname} />}

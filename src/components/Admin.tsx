@@ -5,6 +5,7 @@ import { timeAgo, useLiveRefresh } from '../lib/live';
 import { photoUrl, supabase } from '../lib/supabase';
 import { VISIT_SELECT, type VisitRow } from '../lib/types';
 import { LiveDot } from './Board';
+import { clock, COMPLETION_COLS, loadChallenges, type Completion } from '../lib/bingo';
 
 /**
  * Admin page (#admin). Only flips `excluded`; the DB permits nothing else (I3).
@@ -44,7 +45,110 @@ export function Admin() {
       </section>
     );
   }
-  return <AdminList email={session.user.email ?? ''} />;
+  return <AdminTabs email={session.user.email ?? ''} />;
+}
+
+function AdminTabs({ email }: { email: string }) {
+  const [tab, setTab] = useState<'dumplings' | 'bingo'>('dumplings');
+  return (
+    <>
+      <div className="seg">
+        <button type="button" className={tab === 'dumplings' ? 'on' : ''} onClick={() => setTab('dumplings')}>🥟 Dumplings</button>
+        <button type="button" className={tab === 'bingo' ? 'on' : ''} onClick={() => setTab('bingo')}>🎯 Bingo</button>
+      </div>
+      {tab === 'dumplings' ? <AdminList email={email} /> : <BingoAdmin />}
+    </>
+  );
+}
+
+/** Shared toggle with the A0 "exactly one row changed" check. */
+async function setExcluded(table: string, id: string, next: boolean): Promise<string | null> {
+  const { data, error } = await supabase!.from(table).update({ excluded: next }).eq('id', id).select('id, excluded');
+  debugLog('admin.toggle', { table, id, next, rows: data?.length, error: error?.message });
+  if (error) return error.message;
+  if (data?.length !== 1) return `Update affected ${data?.length ?? 0} rows (expected 1). Are you still an admin?`;
+  return null;
+}
+
+interface AdminBoard {
+  id: string;
+  numbers: number[];
+  excluded: boolean;
+  created_at: string;
+  players: { nickname: string } | null;
+  bingo_completions: Completion[];
+}
+
+function BingoAdmin() {
+  const [boards, setBoards] = useState<AdminBoard[] | null>(null);
+  const [challenges, setChallenges] = useState<Map<number, string>>(new Map());
+  const [filter, setFilter] = useState('');
+  const [pending, setPending] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [b, ch] = await Promise.all([
+      supabase!.from('bingo_boards')
+        .select(`id, numbers, excluded, created_at, players(nickname), bingo_completions(${COMPLETION_COLS})`)
+        .order('created_at', { ascending: true }),
+      loadChallenges(),
+    ]);
+    if (b.error) { setError(b.error.message); throw new Error(b.error.message); }
+    setBoards(b.data as unknown as AdminBoard[]);
+    setChallenges(ch);
+  }, []);
+  const status = useLiveRefresh(load, 'bingoadmin', ['bingo_boards', 'bingo_completions', 'bingo_challenges']);
+
+  const toggle = async (table: string, id: string, next: boolean) => {
+    setPending((p) => new Set(p).add(id));
+    setError(await setExcluded(table, id, next));
+    await load().catch(() => {});
+    setPending((p) => { const n = new Set(p); n.delete(id); return n; });
+  };
+
+  const q = filter.trim().toLowerCase();
+  const shown = (boards ?? []).filter((b) => !q || (b.players?.nickname ?? '').toLowerCase().includes(q));
+
+  return (
+    <>
+      <section className="card">
+        <div className="card-head"><h2>Bingo boards</h2><LiveDot status={status} /></div>
+        <p className="help">Challenge text is edited in Supabase → Table Editor → bingo_challenges. Changes show up live.</p>
+        <input type="search" placeholder="Filter by player" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      </section>
+      {error && <div className="banner error-banner">{error}</div>}
+      {boards === null ? <p className="help">Loading…</p> : shown.map((b) => {
+        const marks = b.bingo_completions.filter((c) => !c.retracted).sort((x, y) => y.completed_at.localeCompare(x.completed_at));
+        return (
+          <article key={b.id} className={`card admin-visit ${b.excluded ? 'is-excluded' : ''}`}>
+            <div className="card-head">
+              <div><strong>{b.players?.nickname ?? '?'}</strong> <span className="help">· {marks.filter((c) => !c.excluded).length}/16 counted</span></div>
+              <ToggleBtn excluded={b.excluded} busy={pending.has(b.id)} onClick={() => void toggle('bingo_boards', b.id, !b.excluded)} />
+            </div>
+            {b.excluded && <div className="help">Whole board excluded: nothing on it counts.</div>}
+            {marks.length === 0 ? <p className="help">No squares marked yet.</p> : (
+              <ul className="feed-entries">
+                {marks.map((c) => {
+                  const p = photoUrl(c.photo_path);
+                  const n = b.numbers[c.position];
+                  return (
+                    <li key={c.id} className={c.excluded ? 'is-excluded' : ''}>
+                      {p ? <a href={p} target="_blank" rel="noreferrer"><img src={p} alt="" loading="lazy" /></a> : <div className="no-photo">🎯</div>}
+                      <div className="grow">
+                        <div><strong>#{n}</strong> {challenges.get(n)}</div>
+                        <div className="help">{clock(c.completed_at)}{c.note ? ` · ${c.note}` : ''}</div>
+                      </div>
+                      <ToggleBtn excluded={c.excluded} busy={pending.has(c.id)} onClick={() => void toggle('bingo_completions', c.id, !c.excluded)} />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </article>
+        );
+      })}
+    </>
+  );
 }
 
 function Login() {
@@ -94,10 +198,7 @@ function AdminList({ email }: { email: string }) {
   const toggle = async (table: 'restaurant_visits' | 'dumpling_entries', id: string, next: boolean) => {
     setPending((p) => new Set(p).add(id));
     setError(null);
-    const { data, error } = await supabase!.from(table).update({ excluded: next }).eq('id', id).select('id, excluded');
-    debugLog('admin.toggle', { table, id, next, rows: data?.length, error: error?.message });
-    if (error) setError(error.message);
-    else if (data?.length !== 1) setError(`Update affected ${data?.length ?? 0} rows (expected 1). Are you still an admin?`); // A0
+    setError(await setExcluded(table, id, next)); // A0 check inside
     await load().catch(() => {});
     setPending((p) => { const n = new Set(p); n.delete(id); return n; });
   };
