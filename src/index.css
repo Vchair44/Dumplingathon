@@ -135,3 +135,31 @@ header.top { flex-wrap: wrap; }
 ul.plain { list-style: none; padding: 0; margin: 0; }
 ul.plain li { padding: 4px 0; }
 .feed-entries.card { padding: 8px 14px; }
+
+/* ---- Home / freeze / admin editors ---- */
+.status-card.is-live { border-color: #86efac; background: #f0fdf4; }
+.status-card.is-frozen { border-color: #93c5fd; background: #eff6ff; }
+.status-line { font-weight: 800; font-size: 1.1rem; margin-bottom: 8px; }
+.countdown { margin: 8px 0; }
+.countdown-label { color: var(--muted); font-weight: 600; font-size: 0.9rem; }
+.countdown-time { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 1.6rem; }
+.countdown.big .countdown-time { font-size: 2.4rem; }
+.frozen-card { border-color: #93c5fd; background: #eff6ff; }
+.blurb { white-space: pre-wrap; line-height: 1.5; }
+.rules { margin: 0; padding-left: 22px; line-height: 1.5; }
+.rules li { margin-bottom: 4px; }
+.rules-card summary { cursor: pointer; }
+.rules-card .rules { margin-top: 10px; }
+.row-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 4px; }
+.row-btns .primary, .row-btns .secondary { padding: 10px 14px; }
+.seg-4 button { font-size: 13px; padding: 8px 2px; }
+.dur { display: flex; gap: 8px; margin: 10px 0 4px; }
+.dur label { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 0.8rem; color: var(--muted); }
+input[type=datetime-local] { margin: 10px 0 4px; }
+.rule-edit, .challenge-edit { padding-left: 0; list-style: none; margin: 10px 0; }
+.rule-edit li, .challenge-edit li { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 8px; }
+.rule-edit li::before { content: counter(list-item) '.'; font-weight: 700; color: var(--muted); padding-top: 10px; min-width: 1.4em; }
+.challenge-edit .sq-num { padding-top: 10px; min-width: 2.4em; }
+.rule-btns { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.primary.small { padding: 6px 10px; font-size: 13px; }
+.check.small { margin: 0; font-size: 12px; gap: 4px; }

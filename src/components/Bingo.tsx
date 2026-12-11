@@ -7,12 +7,14 @@ import { debugLog } from '../lib/debug';
 import { timeAgo, useLiveRefresh } from '../lib/live';
 import { getUploadsInFlight, subscribeUploads } from '../lib/photos';
 import { photoUrl, supabase } from '../lib/supabase';
+import type { AppState } from '../lib/appState';
 import { LiveDot } from './Board';
+import { FrozenNotice } from './Home';
 import { PhotoInput } from './PhotoInput';
 
 const BINGO_TABLES = ['bingo_boards', 'bingo_completions', 'bingo_challenges'];
 
-export function Bingo({ playerId, nickname, nickOk }: { playerId: string; nickname: string; nickOk: boolean }) {
+export function Bingo({ playerId, nickname, nickOk, app }: { playerId: string; nickname: string; nickOk: boolean; app: AppState }) {
   const [tab, setTab] = useState<'mine' | 'standings'>('mine');
   return (
     <>
@@ -20,7 +22,7 @@ export function Bingo({ playerId, nickname, nickOk }: { playerId: string; nickna
         <button type="button" className={tab === 'mine' ? 'on' : ''} onClick={() => setTab('mine')}>My board</button>
         <button type="button" className={tab === 'standings' ? 'on' : ''} onClick={() => setTab('standings')}>Standings</button>
       </div>
-      {tab === 'mine' ? <MyBoard playerId={playerId} nickname={nickname} nickOk={nickOk} /> : <Standings playerId={playerId} />}
+      {tab === 'mine' ? <MyBoard playerId={playerId} nickname={nickname} nickOk={nickOk} app={app} /> : <Standings playerId={playerId} />}
     </>
   );
 }
@@ -60,7 +62,7 @@ function BingoGrid({ numbers, completions, challenges, onTap }: {
 // ---------------------------------------------------------------------
 // My board
 // ---------------------------------------------------------------------
-function MyBoard({ playerId, nickname, nickOk }: { playerId: string; nickname: string; nickOk: boolean }) {
+function MyBoard({ playerId, nickname, nickOk, app }: { playerId: string; nickname: string; nickOk: boolean; app: AppState }) {
   const [board, setBoard] = useState<Board | null | undefined>(undefined); // undefined = loading, null = none yet
   const [completions, setCompletions] = useState<Completion[]>([]);
   const [standing, setStanding] = useState<Standing | null>(null);
@@ -106,6 +108,8 @@ function MyBoard({ playerId, nickname, nickOk }: { playerId: string; nickname: s
 
   if (board === undefined) return <p className="help">Loading…</p>;
 
+  if (board === null && !app.live) return <FrozenNotice app={app} />;
+
   if (board === null) {
     return (
       <section className="card">
@@ -125,6 +129,7 @@ function MyBoard({ playerId, nickname, nickOk }: { playerId: string; nickname: s
 
   return (
     <>
+      {!app.live && <FrozenNotice app={app} />}
       {board.excluded && <div className="banner error-banner">The hosts aren't counting this board right now.</div>}
       {celebrate && (
         <div className="banner celebrate" role="status">
@@ -142,8 +147,8 @@ function MyBoard({ playerId, nickname, nickOk }: { playerId: string; nickname: s
           {standing?.first_bingo_at && <span>1st bingo {clock(standing.first_bingo_at)}</span>}
           {standing?.blackout_at && <span>⬛ Blackout {clock(standing.blackout_at)}</span>}
         </div>
-        <BingoGrid numbers={board.numbers} completions={completions} challenges={challenges} onTap={setOpen} />
-        <p className="help">Tap a square to see the challenge and mark it done.</p>
+        <BingoGrid numbers={board.numbers} completions={completions} challenges={challenges} onTap={app.live ? setOpen : undefined} />
+        <p className="help">{app.live ? 'Tap a square to see the challenge and mark it done.' : 'Squares unlock when the game is live.'}</p>
       </section>
 
       {open !== null && (
