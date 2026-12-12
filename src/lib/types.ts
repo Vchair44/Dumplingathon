@@ -14,6 +14,7 @@ export interface EntryRow {
   count: number;
   final_rating: number;
   photo_path: string | null;
+  photo_blur: boolean;
   notes: string | null;
   extras: Record<string, unknown>;
   excluded: boolean;
@@ -31,6 +32,7 @@ export interface VisitRow {
   lng: number | null;
   notes: string | null;
   photo_path: string | null;
+  photo_blur: boolean;
   excluded: boolean;
   created_at: string;
   edited_at: string | null;
@@ -39,5 +41,5 @@ export interface VisitRow {
 }
 
 export const VISIT_SELECT =
-  'id, player_id, nickname, restaurant_name, location_text, lat, lng, notes, photo_path, extras, excluded, created_at, edited_at, ' +
-  'dumpling_entries(id, name, count, final_rating, photo_path, notes, extras, excluded, replaced, created_at)';
+  'id, player_id, nickname, restaurant_name, location_text, lat, lng, notes, photo_path, photo_blur, extras, excluded, created_at, edited_at, ' +
+  'dumpling_entries(id, name, count, final_rating, photo_path, photo_blur, notes, extras, excluded, replaced, created_at)';

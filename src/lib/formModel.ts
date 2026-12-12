@@ -1,7 +1,13 @@
 import type { FieldDef } from '../config/fields';
 
-/** Raw form state: strings for text/int inputs, number|null for ratings. */
-export type FormValues = Record<string, string | number | null>;
+/**
+ * Raw form state: strings for text/int inputs, number|null for ratings.
+ * A photo field `x_path` also has a boolean `x_blur` (B1), see blurKey().
+ */
+export type FormValues = Record<string, string | number | boolean | null>;
+
+/** Form/DB key holding the blur flag for a photo field: photo_path → photo_blur. */
+export const blurKey = (photoKey: string) => photoKey.replace(/_path$/, '') + '_blur';
 export type FormErrors = Record<string, string>;
 
 export function emptyValues(fields: FieldDef[]): FormValues {
@@ -55,6 +61,10 @@ export function toPayload(fields: FieldDef[], values: FormValues): Record<string
     const v = f.type === 'int' ? Number(String(raw).trim()) : typeof raw === 'string' ? raw.trim() : raw;
     if (f.storage === 'column') out[f.key] = v;
     else out.extras[f.key] = v;
+    if (f.type === 'photo' && values[blurKey(f.key)] === true) {
+      if (f.storage === 'column') out[blurKey(f.key)] = true;
+      else out.extras[blurKey(f.key)] = true;
+    }
   }
   return out;
 }

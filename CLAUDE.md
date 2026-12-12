@@ -22,7 +22,7 @@ Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; m
 ## Layout
 ```
 supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
-supabase/migrations/002..010     applied in order on prod (see "Deployed state")
+supabase/migrations/002..010     applied in order on prod (see "Deployed state"; 009 may run after 010)
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
 src/config/ranks.ts              "Stomach capacity" titles (passport list) + dumpling thresholds, shown in the feed
@@ -42,14 +42,20 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
 - **Never delete game rows.** Hosts flip `excluded` (shown to users as "Denied"). Leaderboards and views count
   only non-excluded, non-`replaced` rows, so un-denying restores everything exactly.
 - **No "approve".** Everything counts until denied. Denied posts stay visible, crossed out. The owner can
-  **edit & resubmit** a denied visit (`edit_visit`): old entries are marked `replaced`, new ones inserted.
-  A denied bingo square can be re-marked (counts from the new time).
+  **edit** any of their own visits from the feed (`edit_visit`, any visit since 009; "Edit & resubmit" when denied):
+  old entries are marked `replaced`, new ones inserted; a linked bingo square keeps its `completed_at`.
+  A denied bingo square can be re-marked (counts from the new time). A counted, non-dumpling square's
+  photo/blur/note can be edited (`bingo_edit_square`, never changes `completed_at`).
+- **Family friendly (009):** `clean_text` triggers on players/visits/entries/completions reject player text containing
+  a word from `public.banned_words` (no client access; `word` = whole word, `prefix` = starts with; leetspeak,
+  spacing, repeats and `*` masking normalised by `_profanity_norm`). Only changed columns are checked on UPDATE.
+  No client-side copy of the list: the server error ("Please keep it family friendly: …") is shown as is.
 - **Accounts = nickname + 4-digit PIN** (`player_enter`). Nicknames unique case-insensitively. PIN bcrypt hashes
   live in `player_secrets` (no client access). Sign-in returns a session token kept in localStorage; **every
   player write takes `p_token`** and the server derives the player. 5 wrong PINs → 5 min lock. Legacy players
   without a PIN are claimed by first sign-in. No device info is stored for players.
 - **Single write paths are SECURITY DEFINER RPCs**: `submit_visit`, `edit_visit`, `bingo_lock_board`,
-  `bingo_mark`, `bingo_unmark`, `player_enter/rename/sign_out`, `admin_set_pin`, `admin_rename_player`,
+  `bingo_mark`, `bingo_edit_square`, `bingo_unmark`, `player_enter/rename/sign_out`, `admin_set_pin`, `admin_rename_player`,
   `admin_register_device`. Clients can't write tables directly (except admins: `excluded` and settings columns).
 - **Game window** (migration 008, `app_settings.frozen/open_at/close_at`): live = !frozen && (open_at null or
   passed) && (close_at null or not reached), on the server clock (`game_is_live()`). `flip_at` is legacy/unused. Triggers block all player inserts/updates while frozen; admins are exempt. Reads are never blocked.
@@ -64,6 +70,7 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   are computed by views (`bingo_standings`), so exclusions recompute both ways. Squares can carry a pin + address.
 - **Photos:** optional, shrunk on-device to ≤1600px JPEG (~300–700 KB), path `photos/<player_id>/<uuid>.jpg`.
   Submit waits for uploads; the DB verifies that the photo exists and belongs to the player.
+  Owners can set `photo_blur` (009) per photo; `<Photo blur>` shows it behind "tap to view" (courtesy, not access control).
   Each upload also stores a best-effort thumbnail `<uuid>_t.jpg` (≤640px, ~30–60 KB); rows never reference it
   (photo_path CHECK rejects `_t`). Display photos only via `<Photo>` (thumb, falls back to full; tap = full).
 - **Markdown** (`<Md>`) for host-edited text only (home blurb, rules, challenges); no raw HTML; inline-only in
@@ -88,6 +95,8 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
 - 010 (scoring, UPDATE_scoring.md): run before pushing the code that reads `leaderboard.score`. Ask whether 010 ran.
 - 008 (game window) + markdown + branding + test-site support: delivered in UPDATE_window_markdown_brand.md;
   008 and the push must go together. Ask whether 008 ran and whether the test site exists yet.
+- 009 (edit own posts, photo blur, banned words): UPDATE_edit_blur_clean.md. **Run 009 before pushing** the code
+  (the new client selects `photo_blur` and calls `bingo_edit_square`; the old client is fine with 009). Ask whether it ran.
 - Device enrollment: the user plans to enroll 6 devices (theirs, Winni's, and the brother's laptop and phone), then lock.
 - Test data was cleaned of swear words by the user.
 

@@ -40,7 +40,7 @@ select bingo_mark(:'tok', 1, null, 'ok') is not null as marked1;
 select bingo_mark(:'tok', 2, null, null) is not null, bingo_mark(:'tok', 3, null, null) is not null;
 select nickname, total_dumplings, unique_dumplings from leaderboard where nickname='Ayla B';
 select completed, bingos from bingo_standings where nickname='Ayla B';
-\echo == edit before denial -> rejected
+\echo == edit before denial -> allowed since 009 (returns the visit id)
 select edit_visit(:'tok', :'visit', '{"restaurant_name":"Kirin"}', '[{"name":"x","count":1,"final_rating":1}]');
 reset role;
 \echo == admin denies the visit -> dumplings 0, linked square stops counting (bingos 0, completed 3)

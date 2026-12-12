@@ -25,6 +25,7 @@ export interface Completion {
   player_id: string;
   position: number;
   photo_path: string | null;
+  photo_blur: boolean;
   note: string | null;
   retracted: boolean;
   excluded: boolean;
@@ -51,7 +52,7 @@ export interface Standing {
 export interface Challenge { number: number; text: string; active: boolean; requires_dumpling: boolean }
 
 export const COMPLETION_COLS =
-  'id, board_id, player_id, position, photo_path, note, retracted, excluded, completed_at, dumpling_entry_id, lat, lng, location_text';
+  'id, board_id, player_id, position, photo_path, photo_blur, note, retracted, excluded, completed_at, dumpling_entry_id, lat, lng, location_text';
 
 export const BINGO_TABLES = ['bingo_boards', 'bingo_completions', 'bingo_challenges'];
 
@@ -86,11 +87,15 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 }
 
 export const lockBoard = (numbers: number[]) => rpc<unknown>('bingo_lock_board', { p_numbers: numbers });
-export const markSquare = (position: number, photoPath: string | null, note: string, pin: Pin | null) =>
+export const markSquare = (position: number, photoPath: string | null, note: string, pin: Pin | null, blur = false) =>
   rpc<string>('bingo_mark', {
     p_position: position, p_photo_path: photoPath, p_note: note,
     p_lat: pin?.lat ?? null, p_lng: pin?.lng ?? null, p_location: pin?.address ?? null,
+    p_photo_blur: blur && !!photoPath,
   });
+/** E2: edit a completed square's photo / note / blur (exact values; completion time unchanged). */
+export const editSquare = (position: number, photoPath: string | null, note: string, blur: boolean) =>
+  rpc<string>('bingo_edit_square', { p_position: position, p_photo_path: photoPath, p_note: note, p_photo_blur: blur && !!photoPath });
 export const unmarkSquare = (position: number) => rpc<null>('bingo_unmark', { p_position: position });
 
 export function clock(iso: string | null): string {

@@ -3,7 +3,7 @@ import { DUMPLING_FIELDS, MAX_DUMPLINGS_PER_VISIT, VISIT_FIELDS } from '../confi
 import type { BingoOption } from '../lib/bingo';
 import { debugLog } from '../lib/debug';
 import { usePinDrop } from '../lib/geo';
-import { emptyValues, validate, type FormErrors, type FormValues } from '../lib/formModel';
+import { blurKey, emptyValues, validate, type FormErrors, type FormValues } from '../lib/formModel';
 import { getUploadsInFlight, subscribeUploads } from '../lib/photos';
 import { uuid } from '../lib/player';
 import { editVisit, submitVisit, type DumplingValues } from '../lib/submit';
@@ -17,6 +17,7 @@ const newRow = (bingoPosition: number | null = null): Row =>
 
 export interface EditSeed {
   visitId: string;
+  denied: boolean;   // hosts denied it (button says "Resubmit") vs a plain edit ("Save changes")
   visit: FormValues;
   coords: Coords;
   dumplings: DumplingValues[];
@@ -27,7 +28,7 @@ interface Props {
   disabled: boolean;
   bingo: BingoOption[];                                   // empty if no locked board
   preselect?: { position: number; nonce: number } | null; // "log a dumpling for this square"
-  edit?: EditSeed;                                        // edit + resubmit mode
+  edit?: EditSeed;                                        // edit mode (any own visit, E1)
   onSubmitted: (visitId: string, summary: string) => void;
   onCancel?: () => void;
 }
@@ -97,7 +98,7 @@ export function DumplingForm({ playerId, disabled, bingo, preselect, edit, onSub
         setClientSubmissionId(uuid());
       }
     } catch (err) {
-      setSubmitError(`${edit ? 'Resubmit' : 'Submit'} failed: ${(err as Error).message}. Your entries are kept. Try again.`);
+      setSubmitError(`${edit ? 'Save' : 'Submit'} failed: ${(err as Error).message.replace(/\.?$/, '.')} Your entries are kept. Try again.`);
     } finally {
       setSubmitting(false);
     }
@@ -110,8 +111,9 @@ export function DumplingForm({ playerId, disabled, bingo, preselect, edit, onSub
       <section className="card">
         {VISIT_FIELDS.map((f) => (
           <div key={f.key}>
-            <FieldInput field={f} idPrefix="visit" playerId={playerId} value={visit[f.key]} error={visitErrors[f.key]}
-              onChange={(v) => setVisit((s) => ({ ...s, [f.key]: v }))} />
+            <FieldInput field={f} idPrefix="visit" playerId={playerId} value={visit[f.key] as string | number | null} error={visitErrors[f.key]}
+              onChange={(v) => setVisit((s) => ({ ...s, [f.key]: v }))}
+              blur={visit[blurKey(f.key)] === true} onBlurChange={(b) => setVisit((s) => ({ ...s, [blurKey(f.key)]: b }))} />
             {f.key === 'location_text' && (
               <div className="field">
                 <button type="button" className="secondary" onClick={locate}>
@@ -134,9 +136,11 @@ export function DumplingForm({ playerId, disabled, bingo, preselect, edit, onSub
             </div>
           )}
           {DUMPLING_FIELDS.map((f) => (
-            <FieldInput key={f.key} field={f} idPrefix={r.rowId} playerId={playerId} value={r.values[f.key]}
+            <FieldInput key={f.key} field={f} idPrefix={r.rowId} playerId={playerId} value={r.values[f.key] as string | number | null}
               error={rowErrors[r.rowId]?.[f.key]}
-              onChange={(v) => updateRow(r.rowId, { values: { ...r.values, [f.key]: v } })} />
+              onChange={(v) => updateRow(r.rowId, { values: { ...r.values, [f.key]: v } })}
+              blur={r.values[blurKey(f.key)] === true}
+              onBlurChange={(b) => updateRow(r.rowId, { values: { ...r.values, [blurKey(f.key)]: b } })} />
           ))}
           {bingo.length > 0 && (
             <div className="field">
@@ -163,7 +167,7 @@ export function DumplingForm({ playerId, disabled, bingo, preselect, edit, onSub
 
       {submitError && <div className="banner error-banner">{submitError}</div>}
       <button type="submit" className="primary wide" disabled={disabled || submitting || uploading > 0}>
-        {submitting ? 'Submitting…' : uploading > 0 ? `Waiting for ${uploading} photo${uploading === 1 ? '' : 's'}…` : edit ? 'Resubmit' : 'Submit'}
+        {submitting ? 'Submitting…' : uploading > 0 ? `Waiting for ${uploading} photo${uploading === 1 ? '' : 's'}…` : edit ? (edit.denied ? 'Resubmit' : 'Save changes') : 'Submit'}
       </button>
       {onCancel && <button type="button" className="link" onClick={onCancel}>cancel</button>}
     </form>

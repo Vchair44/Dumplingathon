@@ -35,3 +35,4 @@ run tests/db/test_totals_pins_devices.sql
 run tests/db/test_photo_thumbs.sql
 run tests/db/test_game_window.sql
 run tests/db/test_scoring.sql
+run tests/db/test_edit_blur_clean.sql

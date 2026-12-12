@@ -7,6 +7,7 @@ def png(w, h):  # solid-colour PNG, decodable by Chromium (photo upload + served
 IMG = png(8, 8)
 P1_VISIT_PHOTO = 'bbbbbbbb-0000-0000-0000-000000000001/11111111-2222-4333-8444-555555555555.jpg'  # has a thumb
 P1_ENTRY_PHOTO = 'bbbbbbbb-0000-0000-0000-000000000001/66666666-7777-4888-8999-aaaaaaaaaaaa.jpg'  # legacy: no thumb
+MINE_PHOTO = 'aaaaaaaa-1111-1111-1111-111111111111/99999999-2222-4333-8444-555555551111.jpg'
 NO_THUMB = {P1_ENTRY_PHOTO.replace('.jpg', '_t.jpg')}
 store = {'uploads': [], 'gets': []}
 async def storage(route):
@@ -22,7 +23,8 @@ NOW = lambda: dt.datetime.now(dt.timezone.utc)
 iso = lambda d: d.isoformat()
 SIG = {'player_enter': {'p_nickname','p_pin','p_create'}, 'player_rename': {'p_token','p_nickname'},
        'submit_visit': {'p_token','p_client_submission_id','p_visit','p_dumplings'}, 'edit_visit': {'p_token','p_visit_id','p_visit','p_dumplings'},
-       'bingo_lock_board': {'p_token','p_numbers'}, 'bingo_mark': {'p_token','p_position','p_photo_path','p_note','p_lat','p_lng','p_location'},
+       'bingo_lock_board': {'p_token','p_numbers'}, 'bingo_mark': {'p_token','p_position','p_photo_path','p_note','p_lat','p_lng','p_location','p_photo_blur'},
+       'bingo_edit_square': {'p_token','p_position','p_photo_path','p_note','p_photo_blur'},
        'bingo_unmark': {'p_token','p_position'}, 'get_app_state': set(), 'is_admin': set(), 'player_sign_out': {'p_token'},
        'admin_set_pin': {'p_player_id','p_pin'}, 'admin_rename_player': {'p_player_id','p_nickname'}}
 calls, bad = [], []
@@ -35,19 +37,23 @@ CH = [{'number': n, 'text': f'Challenge text {n}', 'active': True, 'requires_dum
 players = [{'id': TESS, 'nickname': 'Tess'}] + [{'id': f'bbbbbbbb-0000-0000-0000-00000000000{i}', 'nickname': f'P{i}'} for i in range(1, 8)]
 LONG = {'id': 'cccccccc-0000-0000-0000-000000000001', 'nickname': 'Bartholomew the Magnificent Dumpling Destroyer'}
 players.append(LONG)
-entry = lambda id_, name, cnt, fr, exc=False, ex=None: {'id': id_, 'name': name, 'count': cnt, 'final_rating': fr, 'photo_path': None, 'notes': None, 'extras': ex or {}, 'excluded': exc, 'replaced': False, 'created_at': iso(NOW())}
+entry = lambda id_, name, cnt, fr, exc=False, ex=None: {'id': id_, 'name': name, 'count': cnt, 'final_rating': fr, 'photo_path': None, 'photo_blur': False, 'notes': None, 'extras': ex or {}, 'excluded': exc, 'replaced': False, 'created_at': iso(NOW())}
 visits = [
   {'id': 'v-denied', 'player_id': TESS, 'nickname': 'OldName', 'restaurant_name': 'Gleep', 'location_text': None, 'lat': None, 'lng': None, 'notes': 'bad entry', 'photo_path': None, 'extras': {}, 'excluded': True, 'created_at': iso(NOW() - dt.timedelta(minutes=30)), 'edited_at': None,
    'dumpling_entries': [entry('e-d1', 'Mystery dumpling', 500, 5, ex={'flavor': 5, 'heat': 2})]},
   {'id': 'v-ok', 'player_id': players[1]['id'], 'nickname': 'P1', 'restaurant_name': 'Kirin', 'location_text': 'Main St', 'lat': None, 'lng': None, 'notes': None, 'photo_path': P1_VISIT_PHOTO, 'extras': {}, 'excluded': False, 'created_at': iso(NOW() - dt.timedelta(minutes=5)), 'edited_at': None,
    'dumpling_entries': [{**entry('e-1', 'Pork XLB', 10, 5, ex={'flavor': 5}), 'photo_path': P1_ENTRY_PHOTO}, entry('e-2', 'Shumai', 2, 3, exc=True)]},
+  # 009: Tess's own counted (not denied) post with a blurred restaurant photo
+  {'id': 'v-mine', 'player_id': TESS, 'nickname': 'Tess', 'restaurant_name': 'Blurry Place', 'location_text': None, 'lat': None, 'lng': None, 'notes': None, 'photo_path': MINE_PHOTO, 'photo_blur': True, 'extras': {}, 'excluded': False, 'created_at': iso(NOW() - dt.timedelta(minutes=20)), 'edited_at': None,
+   'dumpling_entries': [{**entry('e-m1', 'Har gow', 4, 4), 'photo_path': MINE_PHOTO.replace('1111.jpg', '2222.jpg')}]},
 ]
+for v_ in visits: v_.setdefault('photo_blur', False)
 # 010: P1 back at Kirin (already 3 there) -> scores 0; appended at runtime only for the S7 check
 KIRIN_AGAIN = {**visits[1], 'id': 'v-again', 'photo_path': None, 'notes': None, 'dumpling_entries': [entry('e-3', 'Pork XLB', 4, 4)]}
 board = None
 comps = []
 other_board = {'board_id': 'ob1', 'player_id': players[1]['id'], 'nickname': 'P1', 'numbers': list(range(20, 36)), 'excluded': False, 'completed': 5, 'bingos': 1, 'first_bingo_at': iso(NOW()), 'blackout_at': None, 'last_at': iso(NOW())}
-oc = [{'id': 'oc1', 'board_id': 'ob1', 'player_id': players[1]['id'], 'position': 2, 'photo_path': None, 'note': 'did it', 'retracted': False, 'excluded': False, 'completed_at': iso(NOW() - dt.timedelta(minutes=1)), 'dumpling_entry_id': None, 'lat': 37.1, 'lng': -122.1, 'location_text': '9 Pier St, SF'}]
+oc = [{'id': 'oc1', 'board_id': 'ob1', 'player_id': players[1]['id'], 'position': 2, 'photo_path': None, 'photo_blur': False, 'note': 'did it', 'retracted': False, 'excluded': False, 'completed_at': iso(NOW() - dt.timedelta(minutes=1)), 'dumpling_entry_id': None, 'lat': 37.1, 'lng': -122.1, 'location_text': '9 Pier St, SF'}]
 def live():
     t = lambda k: S[k] and dt.datetime.fromisoformat(S[k])
     return not S['frozen'] and (not S['open_at'] or NOW() >= t('open_at')) and (not S['close_at'] or NOW() < t('close_at'))
@@ -68,8 +74,12 @@ async def rest(route):
         if fn == 'is_admin': return await ok(True)
         if fn == 'admin_register_device': return await ok({'admin': True, 'approved': DEV['approved'], 'code': 'AB12CD34', 'enrollment_open': False})
         if fn == 'bingo_mark':
-            comps.append({'id': 'mc%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'photo_path': None, 'note': args['p_note'], 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': None, 'lat': args['p_lat'], 'lng': args['p_lng'], 'location_text': args['p_location']})
+            comps.append({'id': 'mc%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'photo_path': args['p_photo_path'], 'photo_blur': args['p_photo_blur'], 'note': args['p_note'], 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': None, 'lat': args['p_lat'], 'lng': args['p_lng'], 'location_text': args['p_location']})
             return await ok('mc')
+        if fn == 'bingo_edit_square':
+            c = next(c for c in comps if c['position'] == args['p_position'])
+            c.update(photo_path=args['p_photo_path'], photo_blur=args['p_photo_blur'], note=args['p_note'])
+            return await ok(c['id'])
         if fn == 'player_enter':
             if not args['p_create']: return await ok({'ok': False, 'status': 'new', 'nickname': args['p_nickname']})
             return await ok({'ok': True, 'status': 'created', 'token': 'tok-1', 'player_id': TESS, 'nickname': 'Tess'})
@@ -262,11 +272,45 @@ async def main():
         await pg.locator('.sq').nth(1).click(); await pg.wait_for_timeout(300)
         await pg.click('text=📍 Drop a pin here'); await pg.wait_for_timeout(1200)
         print('10 pin status:', await pg.locator('.sheet .help').filter(has_text='📍').first.inner_text())
+        print('B3 blur toggle before photo:', await pg.locator('.sheet .blur-toggle').count())
+        await pg.locator('.sheet input[type=file]').set_input_files({'name': 'b.png', 'mimeType': 'image/png', 'buffer': png(800, 600)}); await pg.wait_for_timeout(2000)
+        await pg.locator('.sheet .blur-toggle input').check(); await pg.wait_for_timeout(150)
+        print('   after photo + check: toggle:', await pg.locator('.sheet .blur-toggle').count(), '| preview blurred:', await pg.locator('.sheet .photo-blur img.photo-preview').count())
         await pg.click('text=Mark complete ✓'); await pg.wait_for_timeout(800)
         bm = [a for f, a in calls if f == 'bingo_mark'][-1]
-        print('   bingo_mark pin:', bm['p_lat'], bm['p_lng'], bm['p_location'])
+        print('   bingo_mark pin:', bm['p_lat'], bm['p_lng'], bm['p_location'], '| blur:', bm['p_photo_blur'], '| photo:', bool(bm['p_photo_path']))
         await pg.goto(BASE + '/#board'); await pg.wait_for_timeout(1200)
         print('   feed pin line:', await pg.locator('.post .pin-line').first.inner_text())
+        mine = pg.locator('.post', has_text='Blurry Place')
+        await mine.scroll_into_view_if_needed()
+        print('B1 feed blurred covers:', await mine.locator('.photo-blur').count(), '| filter:', await mine.locator('.photo-blur img.feed-photo').evaluate('e => getComputedStyle(e).filter'), '| others blurred:', await pg.locator('.post', has_text='Kirin').locator('.photo-blur').count())
+        await pg.set_viewport_size({'width': 320, 'height': 700}); await mine.scroll_into_view_if_needed(); await pg.wait_for_timeout(200)
+        await mine.screenshot(path='tests/e2e/shots/blur_post_320.png')
+        print('   320px: post overflow:', await mine.evaluate('e => e.scrollWidth > e.clientWidth'), '| cover fits:', await mine.locator('.photo-blur').first.evaluate('e => e.getBoundingClientRect().right <= e.closest(".post").getBoundingClientRect().right'))
+        await pg.set_viewport_size({'width': 390, 'height': 844})
+        await mine.locator('.photo-blur').first.click(); await pg.wait_for_timeout(200)
+        print('   tap reveals (no nav):', await mine.locator('.photo-blur').count(), '| link now:', await mine.locator('a:has(img.feed-photo)').count(), '| url still feed:', pg.url.endswith('#board'), '| reveal event:', any(e == 'photo.reveal' for e, _ in dbg))
+        print('E1 edit btns: own counted post:', await mine.locator('button:has-text("✏️ Edit")').inner_text(), '| others:', await pg.locator('.post', has_text='Kirin').locator('button:has-text("✏️")').count(),
+              '| my square post:', await pg.locator('.post.square').filter(has_text='Tess').locator('button:has-text("✏️ Edit")').count())
+        await mine.locator('button:has-text("✏️ Edit")').click(); await pg.wait_for_timeout(500)
+        print('   sheet title:', await pg.locator('.sheet h2').inner_text(), '| submit:', await pg.locator('.sheet button[type=submit]').inner_text(),
+              '| blur boxes checked:', [await x.is_checked() for x in await pg.locator('.sheet .blur-toggle input').all()])
+        await pg.set_viewport_size({'width': 320, 'height': 700}); await pg.locator('.sheet .blur-toggle').first.scroll_into_view_if_needed(); await pg.wait_for_timeout(200)
+        await pg.screenshot(path='tests/e2e/shots/blur_edit_sheet_320.png')
+        print('   320px sheet overflow:', await pg.locator('.sheet').evaluate('e => e.scrollWidth > e.clientWidth'), '| toggle one line:', await pg.locator('.sheet .blur-toggle').first.evaluate('e => e.getBoundingClientRect().height < 40'))
+        await pg.set_viewport_size({'width': 390, 'height': 844})
+        await pg.locator('.sheet .blur-toggle input').nth(0).uncheck(); await pg.locator('.sheet .blur-toggle input').nth(1).check()
+        await pg.fill('.sheet #visit-restaurant_name', 'Blurry Place 2'); await pg.click('.sheet button[type=submit]'); await pg.wait_for_timeout(900)
+        ev = [a for f, a in calls if f == 'edit_visit'][-1]
+        print('   edit args:', ev['p_visit_id'], ev['p_visit']['restaurant_name'], '| visit blur:', ev['p_visit'].get('photo_blur'), '| dumpling blur:', ev['p_dumplings'][0].get('photo_blur'), '| sheet closed:', await pg.locator('.sheet').count() == 0)
+        await pg.screenshot(path='tests/e2e/shots/blur_edit_feed.png', full_page=False)
+        await pg.locator('.post.square').filter(has_text='Tess').locator('button:has-text("✏️ Edit")').first.click(); await pg.wait_for_timeout(400)
+        print('E2 feed square sheet:', await pg.locator('.sheet h2').inner_text(), '| blur checked:', await pg.locator('.sheet .blur-toggle input').is_checked())
+        await pg.locator('.sheet .blur-toggle input').uncheck(); await pg.fill('.sheet textarea', 'edited note')
+        await pg.click('.sheet button:has-text("Save changes")'); await pg.wait_for_timeout(900)
+        es = [a for f, a in calls if f == 'bingo_edit_square'][-1]
+        print('   bingo_edit_square:', es['p_position'], es['p_note'], es['p_photo_blur'], bool(es['p_photo_path']), '| sheet closed:', await pg.locator('.sheet').count() == 0,
+              '| post shows note:', await pg.locator('.post.square .post-note', has_text='edited note').count())
         PHASE['p'] = 'admin'
         await pg.goto(BASE + '/admin'); await pg.wait_for_timeout(700)
         print('L1 login: email inputs:', await pg.locator('form input[type=email]').count(), '| other-account link:', await pg.locator('text=/different account/').count(), '| password field:', await pg.locator('#ap').count())

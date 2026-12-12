@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { uploadPhoto } from '../lib/photos';
-import { Photo } from './Photo';
+import { debugLog } from '../lib/debug';
+import { BlurCover, Photo } from './Photo';
 
 interface Props {
   id: string;
   value: string | null; // storage path once uploaded
   playerId: string;
   onChange: (path: string | null) => void;
+  blur?: boolean;                        // B1: undefined = no blur option offered
+  onBlurChange?: (blur: boolean) => void;
 }
 
 type State = { kind: 'idle' } | { kind: 'working' } | { kind: 'error'; message: string };
@@ -15,7 +18,7 @@ type State = { kind: 'idle' } | { kind: 'working' } | { kind: 'error'; message: 
  * Upload starts as soon as a photo is picked, so Submit is instant later.
  * No `capture` attribute: phones offer both "Take photo" and "Choose from library".
  */
-export function PhotoInput({ id, value, playerId, onChange }: Props) {
+export function PhotoInput({ id, value, playerId, onChange, blur, onBlurChange }: Props) {
   const [state, setState] = useState<State>({ kind: 'idle' });
   const [preview, setPreview] = useState<string | null>(null);
   const pickSeq = useRef(0); // ignore results of superseded picks
@@ -52,7 +55,9 @@ export function PhotoInput({ id, value, playerId, onChange }: Props) {
 
   return (
     <div className="photo-input">
-      {preview ? <img src={preview} alt="" className="photo-preview" /> : value && <Photo path={value} className="photo-preview" link={false} />}
+      {preview
+        ? (blur ? <BlurCover><img src={preview} alt="" className="photo-preview" /></BlurCover> : <img src={preview} alt="" className="photo-preview" />)
+        : value && <Photo key={`${value}-${blur}`} path={value} className="photo-preview" link={false} blur={blur} />}
       <label htmlFor={id} className={`secondary photo-btn ${state.kind === 'working' ? 'busy' : ''}`}>
         {state.kind === 'working' ? 'Uploading…' : value ? '📷 Replace photo' : '📷 Take / choose photo'}
       </label>
@@ -60,6 +65,13 @@ export function PhotoInput({ id, value, playerId, onChange }: Props) {
         disabled={state.kind === 'working'} onChange={(e) => void onPick(e.target.files?.[0])} />
       {value && state.kind !== 'working' && (
         <button type="button" className="link" onClick={() => { pickSeq.current++; onChange(null); }}>remove</button>
+      )}
+      {value && onBlurChange && (
+        <label className="blur-toggle">
+          <input type="checkbox" checked={!!blur}
+            onChange={(e) => { debugLog('photo.blur.toggle', { id, blur: e.target.checked }); onBlurChange(e.target.checked); }} />
+          🙈 Blur this photo <span className="help">(people tap to see it)</span>
+        </label>
       )}
       {state.kind === 'error' && <div className="error">{state.message}</div>}
     </div>

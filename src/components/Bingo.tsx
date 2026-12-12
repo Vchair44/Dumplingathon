@@ -1,7 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { AppState } from '../lib/appState';
 import {
-  BINGO_TABLES, COMPLETION_COLS, clock, completeLines, countedPositions, lockBoard, markSquare, unmarkSquare,
+  BINGO_TABLES, COMPLETION_COLS, clock, completeLines, countedPositions, editSquare, lockBoard, markSquare, unmarkSquare,
   type Challenge, type Completion, type MyBingo, type Standing,
 } from '../lib/bingo';
 import { debugLog } from '../lib/debug';
@@ -204,10 +204,12 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
   onChanged: (marked: boolean) => Promise<void>;
 }) {
   const [photo, setPhoto] = useState<string | null>(null);
+  const [blur, setBlur] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmUnmark, setConfirmUnmark] = useState(false);
+  const [editing, setEditing] = useState(false);
   const uploading = useSyncExternalStore(subscribeUploads, getUploadsInFlight);
   const geo = usePinDrop();
 
@@ -224,7 +226,7 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
     <>
       <div className="field">
         <span className="field-label">Proof photo <span className="opt">(optional)</span></span>
-        <PhotoInput id={`bingo-photo-${position}`} playerId={playerId} value={photo} onChange={setPhoto} />
+        <PhotoInput id={`bingo-photo-${position}`} playerId={playerId} value={photo} onChange={setPhoto} blur={blur} onBlurChange={setBlur} />
       </div>
       <div className="field">
         <span className="field-label">Location <span className="opt">(optional)</span></span>
@@ -237,7 +239,7 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
         <textarea id="bingo-note" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       <button type="button" className="primary wide" disabled={busy || uploading > 0}
-        onClick={() => void act(() => markSquare(position, photo, note, geo.pin), true)}>
+        onClick={() => void act(() => markSquare(position, photo, note, geo.pin, blur), true)}>
         {busy ? 'Saving…' : uploading > 0 ? 'Waiting for photo…' : denied ? 'Resubmit ✓' : 'Mark complete ✓'}
       </button>
     </>
@@ -257,9 +259,19 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
         {done && (
           <>
             <div className="banner ok-banner">✓ Done at {clock(completion!.completed_at)}{completion!.dumpling_entry_id ? ' (with a logged dumpling)' : ''}</div>
-            {completion!.photo_path && <Photo path={completion!.photo_path} className="feed-photo" />}
-            {completion!.note && <p className="help">{completion!.note}</p>}
-            <PinLine c={completion!} />
+            {editing ? (
+              <SquareEditForm playerId={playerId} completion={completion!} onCancel={() => setEditing(false)}
+                onSaved={async () => { setEditing(false); await onChanged(true); }} />
+            ) : (
+              <>
+                {completion!.photo_path && <Photo path={completion!.photo_path} className="feed-photo" blur={completion!.photo_blur} />}
+                {completion!.note && <p className="help">{completion!.note}</p>}
+                <PinLine c={completion!} />
+                {!completion!.dumpling_entry_id && (
+                  <button type="button" className="secondary wide" onClick={() => setEditing(true)}>✏️ Edit photo / note</button>
+                )}
+              </>
+            )}
             <button type="button" className={confirmUnmark ? 'primary wide danger-bg' : 'secondary wide'} disabled={busy}
               onClick={() => (confirmUnmark ? void act(() => unmarkSquare(position), false) : setConfirmUnmark(true))}>
               {busy ? '…' : confirmUnmark ? 'Tap again to unmark' : 'Unmark this square'}
@@ -276,6 +288,52 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
 
         {error && <div className="banner error-banner">{error}</div>}
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------
+// E2: edit a completed square's photo / blur / note (Bingo sheet + Feed).
+// Squares completed by a dumpling post are edited through that post instead.
+// ---------------------------------------------------------------------
+export function SquareEditForm({ playerId, completion, onSaved, onCancel }: {
+  playerId: string;
+  completion: Completion;
+  onSaved: () => void | Promise<void>;
+  onCancel: () => void;
+}) {
+  const [photo, setPhoto] = useState<string | null>(completion.photo_path);
+  const [blur, setBlur] = useState(completion.photo_blur);
+  const [note, setNote] = useState(completion.note ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const uploading = useSyncExternalStore(subscribeUploads, getUploadsInFlight);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    debugLog('bingo.edit_square', { position: completion.position, photo: !!photo, blur, noteLen: note.length });
+    try { await editSquare(completion.position, photo, note, blur); await onSaved(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="square-edit">
+      <div className="field">
+        <span className="field-label">Proof photo <span className="opt">(optional)</span></span>
+        <PhotoInput id={`bingo-edit-photo-${completion.position}`} playerId={playerId} value={photo} onChange={setPhoto}
+          blur={blur} onBlurChange={setBlur} />
+      </div>
+      <div className="field">
+        <label className="field-label" htmlFor={`bingo-edit-note-${completion.position}`}>Note <span className="opt">(optional)</span></label>
+        <textarea id={`bingo-edit-note-${completion.position}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+      </div>
+      {error && <div className="banner error-banner">{error}</div>}
+      <button type="button" className="primary wide" disabled={busy || uploading > 0} onClick={() => void save()}>
+        {busy ? 'Saving…' : uploading > 0 ? 'Waiting for photo…' : 'Save changes'}
+      </button>
+      <button type="button" className="link" onClick={onCancel}>cancel</button>
     </div>
   );
 }
@@ -315,7 +373,7 @@ export function BoardViewer({ standing, challenges, onClose }: { standing: Stand
               const n = standing.numbers[c.position];
               return (
                 <li key={c.id}>
-                  {c.photo_path ? <Photo path={c.photo_path} /> : <div className="no-photo">🎯</div>}
+                  {c.photo_path ? <Photo path={c.photo_path} blur={c.photo_blur} /> : <div className="no-photo">🎯</div>}
                   <div>
                     <div><strong>#{n}</strong> <Md text={challenges.get(n)?.text ?? ''} inline /></div>
                     <div className="help">{clock(c.completed_at)}{c.note ? ` · ${c.note}` : ''}</div>

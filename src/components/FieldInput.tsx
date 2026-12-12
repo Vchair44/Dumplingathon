@@ -8,10 +8,12 @@ interface Props {
   onChange: (v: string | number | null) => void;
   idPrefix: string;
   playerId: string;
+  blur?: boolean;                          // photo fields only (B1)
+  onBlurChange?: (blur: boolean) => void;
 }
 
 /** Renders one config-driven field. Add new FieldTypes here. */
-export function FieldInput({ field, value, error, onChange, idPrefix, playerId }: Props) {
+export function FieldInput({ field, value, error, onChange, idPrefix, playerId, blur, onBlurChange }: Props) {
   const id = `${idPrefix}-${field.key}`;
   const label = (
     <label htmlFor={id} className="field-label">
@@ -41,7 +43,8 @@ export function FieldInput({ field, value, error, onChange, idPrefix, playerId }
       );
       break;
     case 'photo':
-      input = <PhotoInput id={id} playerId={playerId} value={(value as string | null) || null} onChange={onChange} />;
+      input = <PhotoInput id={id} playerId={playerId} value={(value as string | null) || null} onChange={onChange}
+        blur={blur} onBlurChange={onBlurChange} />;
       break;
     case 'rating':
       input = (

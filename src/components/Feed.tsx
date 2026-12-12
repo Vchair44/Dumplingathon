@@ -2,11 +2,11 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { DUMPLING_FIELDS, EXTRA_RATINGS, FINAL_EMOJI, VISIT_FIELDS } from '../config/fields';
 import { COMPLETION_COLS, loadChallenges, type Challenge, type Completion, type Standing } from '../lib/bingo';
 import { debugLog } from '../lib/debug';
-import type { FormValues } from '../lib/formModel';
+import { blurKey, type FormValues } from '../lib/formModel';
 import { timeAgo, useLiveRefresh, type LiveStatus } from '../lib/live';
 import { supabase } from '../lib/supabase';
 import { VISIT_SELECT, type EntryRow, type LeaderRow, type VisitRow } from '../lib/types';
-import { BoardViewer, PinLine } from './Bingo';
+import { BoardViewer, PinLine, SquareEditForm } from './Bingo';
 import { DumplingForm, type EditSeed } from './DumplingForm';
 import { Photo } from './Photo';
 import { Md } from './Md';
@@ -145,6 +145,9 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
   const [person, setPerson] = useState<string | null>(null); // player's own feed
   const [viewing, setViewing] = useState<Standing | null>(null);
   const [editing, setEditing] = useState<VisitRow | null>(null);
+  const [editingSquare, setEditingSquare] = useState<Completion | null>(null);
+  const editVisit = (v: VisitRow) => { debugLog('feed.edit.open', { kind: 'visit', id: v.id }); setEditing(v); };
+  const editSquare = (c: Completion) => { debugLog('feed.edit.open', { kind: 'square', id: c.id, position: c.position }); setEditingSquare(c); };
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [openBoard, setOpenBoard] = useState<Board | null>(null);
   const toggleBoard = (b: Board) => {
@@ -286,23 +289,42 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
       {visits === null ? <p className="help">Loading…</p> : items.length === 0 ? <p className="help">Nothing here yet.</p> :
         items.map((it) => it.kind === 'visit' ? (
           <VisitPost key={`v-${it.v.id}`} v={it.v} scored={visitScores.get(it.v.id)} name={nameOf(it.v.player_id, it.v.nickname)} rank={rankOf(it.v.player_id)} mine={it.v.player_id === playerId}
-            admin={admin} pending={pending} onDeny={deny} onEdit={() => setEditing(it.v)} onPerson={() => setPerson(it.v.player_id)} />
+            admin={admin} pending={pending} onDeny={deny} onEdit={() => editVisit(it.v)} onPerson={() => setPerson(it.v.player_id)} />
         ) : (
           <SquarePost key={`c-${it.c.id}`} c={it.c} name={nameOf(it.c.player_id)} rank={rankOf(it.c.player_id)} board={boardById.get(it.c.board_id)!}
             challenges={challenges} linked={it.c.dumpling_entry_id ? entryById.get(it.c.dumpling_entry_id) : undefined}
-            mine={it.c.player_id === playerId} admin={admin} pending={pending} onDeny={deny} onPerson={() => setPerson(it.c.player_id)} />
+            mine={it.c.player_id === playerId} admin={admin} pending={pending} onDeny={deny} onPerson={() => setPerson(it.c.player_id)}
+            onEdit={() => {
+              const l = it.c.dumpling_entry_id ? entryById.get(it.c.dumpling_entry_id) : undefined;
+              if (l) editVisit(l.v); else editSquare(it.c);
+            }} />
         ))}
 
       {viewing && <BoardViewer standing={viewing} challenges={challenges} onClose={() => setViewing(null)} />}
-      {editing && playerId && (
-        <div className="sheet-backdrop" onClick={() => setEditing(null)}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Edit entry">
-            <div className="card-head"><h2>✏️ Edit &amp; resubmit</h2><button type="button" className="link" onClick={() => setEditing(null)}>close</button></div>
-            <p className="help">Fix what the hosts flagged. Resubmitting counts it again (they can deny it again).</p>
-            <DumplingForm playerId={playerId} disabled={false} bingo={bingoOptions ?? []}
-              edit={toEditSeed(editing, myCompletions ?? [])}
-              onCancel={() => setEditing(null)}
-              onSubmitted={() => { setEditing(null); void load(); onEdited?.(); }} />
+      {editing && playerId && (() => {
+        const seed = toEditSeed(editing, myCompletions ?? []);
+        return (
+          <div className="sheet-backdrop" onClick={() => setEditing(null)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Edit entry">
+              <div className="card-head"><h2>{seed.denied ? '✏️ Edit & resubmit' : '✏️ Edit post'}</h2><button type="button" className="link" onClick={() => setEditing(null)}>close</button></div>
+              <p className="help">{seed.denied
+                ? 'Fix what the hosts flagged. Resubmitting counts it again (they can deny it again).'
+                : 'Change anything and save. Your post keeps its place in the feed and is marked "edited".'}</p>
+              <DumplingForm playerId={playerId} disabled={false} bingo={bingoOptions ?? []}
+                edit={seed}
+                onCancel={() => setEditing(null)}
+                onSubmitted={(id) => { debugLog('feed.edit.saved', { kind: 'visit', id }); setEditing(null); void load(); onEdited?.(); }} />
+            </div>
+          </div>
+        );
+      })()}
+      {editingSquare && playerId && (
+        <div className="sheet-backdrop" onClick={() => setEditingSquare(null)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Edit bingo square">
+            <div className="card-head"><h2>✏️ Edit bingo #{boardById.get(editingSquare.board_id)?.numbers[editingSquare.position] ?? ''}</h2>
+              <button type="button" className="link" onClick={() => setEditingSquare(null)}>close</button></div>
+            <SquareEditForm playerId={playerId} completion={editingSquare} onCancel={() => setEditingSquare(null)}
+              onSaved={() => { debugLog('feed.edit.saved', { kind: 'square', id: editingSquare.id }); setEditingSquare(null); void load(); onEdited?.(); }} />
           </div>
         </div>
       )}
@@ -321,12 +343,15 @@ function toEditSeed(v: VisitRow, myCompletions: Completion[]): EditSeed {
     }
     return out;
   };
+  const entries = v.dumpling_entries.filter((e) => !e.replaced);
+  const withBlur = (vals: FormValues, row: { photo_blur?: boolean }) => ({ ...vals, [blurKey('photo_path')]: !!row.photo_blur });
   return {
     visitId: v.id,
-    visit: fromRow(VISIT_FIELDS, v as unknown as Record<string, unknown>, v.extras ?? {}),
+    denied: v.excluded || entries.some((e) => e.excluded),
+    visit: withBlur(fromRow(VISIT_FIELDS, v as unknown as Record<string, unknown>, v.extras ?? {}), v),
     coords: v.lat !== null && v.lng !== null ? { lat: v.lat, lng: v.lng } : null,
-    dumplings: v.dumpling_entries.filter((e) => !e.replaced).map((e) => ({
-      values: fromRow(DUMPLING_FIELDS, e as unknown as Record<string, unknown>, e.extras ?? {}),
+    dumplings: entries.map((e) => ({
+      values: withBlur(fromRow(DUMPLING_FIELDS, e as unknown as Record<string, unknown>, e.extras ?? {}), e),
       bingoPosition: myCompletions.find((c) => c.dumpling_entry_id === e.id)?.position ?? null,
     })),
   };
@@ -420,12 +445,12 @@ function VisitPost({ v, scored, name, rank, mine, admin, pending, onDeny, onEdit
         </div>
         {v.excluded && <div className="denied-tag">✗ Denied by the hosts</div>}
         {v.notes && <p className="post-note">{v.notes}</p>}
-        {v.photo_path && <Photo path={v.photo_path} className="feed-photo" />}
+        {v.photo_path && <Photo path={v.photo_path} className="feed-photo" blur={v.photo_blur} />}
         <ul className="feed-entries">
           {entries.map((e) => {
             return (
               <li key={e.id} className={e.excluded ? 'denied' : ''}>
-                {e.photo_path ? <Photo path={e.photo_path} /> : <div className="no-photo">🥟</div>}
+                {e.photo_path ? <Photo path={e.photo_path} blur={e.photo_blur} /> : <div className="no-photo">🥟</div>}
                 <div className="grow">
                   <div className="strike"><strong>{e.name}</strong> × {e.count}</div>
                   <Ratings e={e} />
@@ -437,16 +462,16 @@ function VisitPost({ v, scored, name, rank, mine, admin, pending, onDeny, onEdit
             );
           })}
         </ul>
-        {mine && anyDenied && <button type="button" className="secondary" onClick={onEdit}>✏️ Edit &amp; resubmit</button>}
+        {mine && <button type="button" className="secondary" onClick={onEdit}>{anyDenied ? '✏️ Edit & resubmit' : '✏️ Edit'}</button>}
       </div>
     </article>
   );
 }
 
-function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pending, onDeny, onPerson }: {
+function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pending, onDeny, onPerson, onEdit }: {
   c: Completion; name: string; rank: Rank; board: Standing; challenges: Map<number, Challenge>;
   linked?: { e: EntryRow; v: VisitRow }; mine: boolean; admin?: boolean; pending: Set<string>;
-  onDeny: (table: string, id: string, next: boolean) => void; onPerson: () => void;
+  onDeny: (table: string, id: string, next: boolean) => void; onPerson: () => void; onEdit: () => void;
 }) {
   const n = board.numbers[c.position];
   const linkedDenied = !!linked && (linked.e.excluded || linked.e.replaced || linked.v.excluded);
@@ -472,7 +497,11 @@ function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pen
         )}
         {c.note && <p className="post-note">{c.note}</p>}
         <PinLine c={c} />
-        {c.photo_path && <Photo path={c.photo_path} className="feed-photo" />}
+        {c.photo_path && <Photo path={c.photo_path} className="feed-photo" blur={c.photo_blur} />}
+        {/* E2: own, counted squares. A dumpling-linked square opens its dumpling post's editor. */}
+        {mine && !denied && (
+          <button type="button" className="secondary" onClick={onEdit}>{linked ? '✏️ Edit dumpling post' : '✏️ Edit'}</button>
+        )}
       </div>
     </article>
   );
