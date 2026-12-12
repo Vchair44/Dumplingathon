@@ -1,0 +1,175 @@
+import asyncio, json, re, datetime as dt, base64, urllib.parse as up
+from playwright.async_api import async_playwright
+NOW = lambda: dt.datetime.now(dt.timezone.utc)
+iso = lambda d: d.isoformat()
+SIG = {'player_enter': {'p_nickname','p_pin','p_create'}, 'player_rename': {'p_token','p_nickname'},
+       'submit_visit': {'p_token','p_client_submission_id','p_visit','p_dumplings'}, 'edit_visit': {'p_token','p_visit_id','p_visit','p_dumplings'},
+       'bingo_lock_board': {'p_token','p_numbers'}, 'bingo_mark': {'p_token','p_position','p_photo_path','p_note','p_lat','p_lng','p_location'},
+       'bingo_unmark': {'p_token','p_position'}, 'get_app_state': set(), 'is_admin': set(), 'player_sign_out': {'p_token'},
+       'admin_set_pin': {'p_player_id','p_pin'}, 'admin_rename_player': {'p_player_id','p_nickname'}}
+calls, bad = [], []
+hdr = {'player': set(), 'admin': set()}
+PHASE = {'p': 'player'}
+DEV = {'approved': False}
+TESS = 'aaaaaaaa-1111-1111-1111-111111111111'
+S = {'frozen': True, 'flip_at': iso(NOW() + dt.timedelta(minutes=90)), 'home_blurb': 'Hi! Partiful: https://partiful.com/e/abc123', 'dumpling_rules': ['Rule A'], 'updated_at': iso(NOW())}
+CH = [{'number': n, 'text': f'Challenge text {n}', 'active': True, 'requires_dumpling': False} for n in range(1, 65)]
+players = [{'id': TESS, 'nickname': 'Tess'}] + [{'id': f'bbbbbbbb-0000-0000-0000-00000000000{i}', 'nickname': f'P{i}'} for i in range(1, 8)]
+entry = lambda id_, name, cnt, fr, exc=False, ex=None: {'id': id_, 'name': name, 'count': cnt, 'final_rating': fr, 'photo_path': None, 'notes': None, 'extras': ex or {}, 'excluded': exc, 'replaced': False, 'created_at': iso(NOW())}
+visits = [
+  {'id': 'v-denied', 'player_id': TESS, 'nickname': 'OldName', 'restaurant_name': 'Gleep', 'location_text': None, 'lat': None, 'lng': None, 'notes': 'bad entry', 'photo_path': None, 'extras': {}, 'excluded': True, 'created_at': iso(NOW() - dt.timedelta(minutes=30)), 'edited_at': None,
+   'dumpling_entries': [entry('e-d1', 'Mystery dumpling', 500, 5, ex={'flavor': 5, 'heat': 2})]},
+  {'id': 'v-ok', 'player_id': players[1]['id'], 'nickname': 'P1', 'restaurant_name': 'Kirin', 'location_text': 'Main St', 'lat': None, 'lng': None, 'notes': None, 'photo_path': None, 'extras': {}, 'excluded': False, 'created_at': iso(NOW() - dt.timedelta(minutes=5)), 'edited_at': None,
+   'dumpling_entries': [entry('e-1', 'Pork XLB', 10, 5, ex={'flavor': 5}), entry('e-2', 'Shumai', 2, 3, exc=True)]},
+]
+board = None
+comps = []
+other_board = {'board_id': 'ob1', 'player_id': players[1]['id'], 'nickname': 'P1', 'numbers': list(range(20, 36)), 'excluded': False, 'completed': 5, 'bingos': 1, 'first_bingo_at': iso(NOW()), 'blackout_at': None, 'last_at': iso(NOW())}
+oc = [{'id': 'oc1', 'board_id': 'ob1', 'player_id': players[1]['id'], 'position': 2, 'photo_path': None, 'note': 'did it', 'retracted': False, 'excluded': False, 'completed_at': iso(NOW() - dt.timedelta(minutes=1)), 'dumpling_entry_id': None, 'lat': 37.1, 'lng': -122.1, 'location_text': '9 Pier St, SF'}]
+def live():
+    fl = S['flip_at'] and dt.datetime.fromisoformat(S['flip_at']) <= NOW()
+    return S['frozen'] if fl else not S['frozen']
+def standings():
+    out = [other_board]
+    if board: out.append({'board_id': board['id'], 'player_id': TESS, 'nickname': 'Tess', 'numbers': board['numbers'], 'excluded': False, 'completed': len(comps), 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': None})
+    return out
+async def rest(route):
+    req = route.request; u = up.urlparse(req.url)
+    hdr[PHASE['p']].add(req.headers.get('x-admin-device') is not None); path = u.path.replace('/rest/v1/', ''); qs = up.parse_qs(u.query)
+    single = 'vnd.pgrst.object' in (req.headers.get('accept') or '')
+    def ok(b, st=200): return route.fulfill(status=st, content_type='application/json', body=json.dumps(b))
+    global board
+    if path.startswith('rpc/'):
+        fn = path[4:]; args = json.loads(req.post_data or '{}'); calls.append((fn, args))
+        if fn in SIG and set(args) != SIG[fn]: bad.append((fn, sorted(args)))
+        if fn == 'get_app_state': return await ok({**S, 'live': live(), 'server_now': iso(NOW())})
+        if fn == 'is_admin': return await ok(True)
+        if fn == 'admin_register_device': return await ok({'admin': True, 'approved': DEV['approved'], 'code': 'AB12CD34', 'enrollment_open': False})
+        if fn == 'bingo_mark':
+            comps.append({'id': 'mc%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'photo_path': None, 'note': args['p_note'], 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': None, 'lat': args['p_lat'], 'lng': args['p_lng'], 'location_text': args['p_location']})
+            return await ok('mc')
+        if fn == 'player_enter':
+            if not args['p_create']: return await ok({'ok': False, 'status': 'new', 'nickname': args['p_nickname']})
+            return await ok({'ok': True, 'status': 'created', 'token': 'tok-1', 'player_id': TESS, 'nickname': 'Tess'})
+        if fn == 'bingo_lock_board':
+            board = {'id': 'mb1', 'player_id': TESS, 'numbers': args['p_numbers'], 'excluded': False, 'created_at': iso(NOW())}
+            for c in CH:
+                if c['number'] == args['p_numbers'][0]: c['requires_dumpling'] = True
+            return await ok([board])
+        if fn in ('submit_visit', 'edit_visit'):
+            if fn == 'edit_visit': visits[0]['excluded'] = False; visits[0]['edited_at'] = iso(NOW())
+            return await ok('v-new' if fn == 'submit_visit' else args['p_visit_id'])
+        return await ok(None)
+    if req.method == 'PATCH': calls.append(('PATCH ' + path, json.loads(req.post_data))); return await ok([{'id': 'x', 'excluded': True}])
+    if path == 'bingo_challenges': return await ok(CH)
+    if path == 'bingo_boards':
+        if 'players(' in (qs.get('select', [''])[0]):
+            return await ok([{**board, 'players': {'nickname': 'Tess'}, 'bingo_completions': comps}] if board else [])
+        return await ok((board if single else [board]) if board else (None if single else []))
+    if path == 'bingo_completions':
+        if 'board_id' in qs: return await ok(comps if qs['board_id'][0] == 'eq.mb1' else oc)
+        return await ok(oc + comps)
+    if path == 'bingo_standings':
+        s = standings()
+        if single: return await ok(next((x for x in s if 'board_id' in qs and x['board_id'] == qs['board_id'][0][3:]), None))
+        return await ok(s)
+    if path == 'leaderboard': return await ok([{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': 30 - i * 3, 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None} for i, p in enumerate(players)])
+    if path == 'players': return await ok(players)
+    if path == 'site_totals': return await ok({'total_dumplings': 1234, 'eaters': 8})
+    if path == 'admin_devices': return await ok([{'id': 'd1', 'key_hash': 'ab12cd34' + '0'*56, 'label': 'Mac · Chrome', 'approved': True, 'revoked': False, 'created_at': iso(NOW()), 'last_seen': None},
+                                                 {'id': 'd2', 'key_hash': 'ffee0011' + '0'*56, 'label': 'iPhone · Safari', 'approved': False, 'revoked': False, 'created_at': iso(NOW()), 'last_seen': None}])
+    if path == 'restaurant_visits': return await ok(visits)
+    return await ok([])
+async def auth(route):
+    b64 = lambda o: base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip('=')
+    exp = int(NOW().timestamp()) + 3600; tok = f"{b64({'alg':'HS256'})}.{b64({'sub':'u1','exp':exp,'role':'authenticated'})}.sig"
+    await route.fulfill(status=200, content_type='application/json', body=json.dumps({'access_token': tok, 'token_type': 'bearer', 'expires_in': 3600, 'expires_at': exp, 'refresh_token': 'r',
+        'user': {'id': 'u1', 'aud': 'authenticated', 'role': 'authenticated', 'email': 'admin@dumplingathon.com', 'app_metadata': {}, 'user_metadata': {}, 'created_at': iso(NOW())}}))
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(); ctx = await b.new_context(viewport={'width': 390, 'height': 844}, geolocation={'latitude': 37.7749, 'longitude': -122.4194}, permissions=['geolocation']); pg = await ctx.new_page(); errs = []
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        await pg.route(re.compile(r'.*/rest/v1/.*'), rest); await pg.route(re.compile(r'.*/auth/v1/token.*'), auth)
+        await pg.route(re.compile(r'.*/realtime/.*'), lambda r: r.abort()); await pg.route(re.compile(r'.*nominatim.*'), lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'category': 'amenity', 'name': 'Dumpling House', 'address': {'house_number': '1', 'road': 'Market St', 'city': 'San Francisco'}})))
+        await pg.goto('http://localhost:4173/'); await pg.wait_for_timeout(1200)
+        print('1 frozen header:', await pg.locator('.header-count').inner_text(), '| title:', (await pg.title())[:30], '| chip:', await pg.locator('.account-chip').inner_text())
+        print('  blurb link:', await pg.locator('.blurb a').get_attribute('href'))
+        S['frozen'] = False; S['flip_at'] = None
+        await pg.goto('http://localhost:4173/#log'); await pg.wait_for_timeout(1800)
+        print('2 log prompt:', await pg.locator('text=Pick a nickname to log dumplings').count())
+        await pg.click('text=Choose nickname'); await pg.fill('#acc-nick', 'Tess'); await pg.fill('#acc-pin', '1234'); await pg.click('button:has-text("Play")'); await pg.wait_for_timeout(500)
+        print('  confirm shown:', await pg.locator('text=Create "Tess"').count())
+        await pg.click('text=Create "Tess"'); await pg.wait_for_timeout(1700)
+        print('  chip after sign-in:', await pg.locator('.account-chip').inner_text())
+        labels = await pg.locator('form .card').nth(1).locator('.field-label').all_inner_texts()
+        print('  dumpling field order:', [l.split('(')[0].strip() for l in labels[:3]], '| restaurant h2 gone:', await pg.locator('form h2').count() == 0)
+        print('  notes placeholder:', (await pg.locator('form .card').nth(1).locator('textarea').get_attribute('placeholder'))[:30])
+        await pg.goto('http://localhost:4173/#bingo'); await pg.wait_for_timeout(900)
+        for n in ['7', '12', '33']: await pg.locator('.num', has_text=re.compile(f'^{n}$')).click()
+        await pg.click('text=🎲 Random'); await pg.click('text=🔀 Shuffle'); await pg.wait_for_timeout(200)
+        print('3 picks:', await pg.locator('.num.on').count(), '| hidden preview text:', await pg.locator('.sq-text').count())
+        await pg.click('text=🔒 Lock in'); await pg.click('text=Tap again: lock in for good'); await pg.wait_for_timeout(1000)
+        lock = [a for f, a in calls if f == 'bingo_lock_board'][-1]
+        print('  lock args ok:', len(lock['p_numbers']) == 16 and len(set(lock['p_numbers'])) == 16 and {7, 12, 33} <= set(lock['p_numbers']), '| board squares w/ text:', await pg.locator('.sq-text').count())
+        await pg.locator('.sq').first.click(); await pg.wait_for_timeout(300)
+        await pg.click('text=🥟 Log a dumpling for this square'); await pg.wait_for_timeout(800)
+        sel = pg.locator('form .card').nth(1).locator('select')
+        print('4 on log:', pg.url.endswith('#log'), '| preselected square:', await sel.input_value())
+        await pg.fill('#visit-restaurant_name', 'Din Tai Fung')
+        card = pg.locator('form .card').nth(1)
+        await card.locator('input[type=text]').first.fill('Pork XLB'); await card.locator('input[type=number]').fill('8')
+        await card.locator('.rating').last.locator('button').nth(4).click()
+        await pg.click('button[type=submit]'); await pg.wait_for_timeout(900)
+        sv = [a for f, a in calls if f == 'submit_visit'][-1]
+        print('  submit args:', sv['p_visit']['restaurant_name'], sv['p_dumplings'][0].get('bingo_position'), sv['p_dumplings'][0]['final_rating'], '| success banner:', await pg.locator('.ok-banner').count())
+        await pg.goto('http://localhost:4173/#board'); await pg.wait_for_timeout(1200)
+        print('  lb rows (top5):', await pg.locator('.lb-grid .leaders').first.locator('li').count(), '| medals:', await pg.locator('.rank').first.inner_text(), '| show all btn:', await pg.locator('text=/Show everyone/').count())
+        print('  posts:', await pg.locator('.post').count(), '| denied posts:', await pg.locator('.post.denied').count(), '| retro name on denied:', await pg.locator('.post.denied .name-btn').first.inner_text(), '| gold:', await pg.locator('.final.gold').count())
+        await pg.fill('.feed-filters input', 'kirin'); await pg.wait_for_timeout(200); print('  filter kirin ->', await pg.locator('.post').count())
+        await pg.fill('.feed-filters input', ''); await pg.click('.feed-filters >> text=🎯 Bingo'); await pg.wait_for_timeout(200); print('  bingo-only ->', await pg.locator('.post').count())
+        await pg.click('.feed-filters >> text=All')
+        await pg.locator('.name-btn', has_text='P1').first.click(); await pg.wait_for_timeout(300)
+        print('  person feed:', await pg.locator('h2.section-title').inner_text(), '| rank:', await pg.locator('.person-card strong').inner_text(), '| posts:', await pg.locator('.post').count())
+        await pg.click('text=← everyone'); await pg.wait_for_timeout(200)
+        await pg.screenshot(path='tests/e2e/shots/v5_feed.png', full_page=True)
+        await pg.click('text=✏️ Edit & resubmit'); await pg.wait_for_timeout(500)
+        print('6 edit prefilled:', await pg.locator('.sheet #visit-restaurant_name').input_value(), '|', await pg.locator('.sheet input[type=number]').input_value())
+        await pg.locator('.sheet input[type=number]').fill('5'); await pg.click('.sheet button[type=submit]'); await pg.wait_for_timeout(900)
+        await pg.screenshot(path='tests/e2e/shots/v5_edit.png', full_page=False)
+        print('  sheet errors:', await pg.locator('.sheet .error, .sheet .error-banner').all_inner_texts())
+        ev = [a for f, a in calls if f == 'edit_visit'][-1]
+        print('  edit args:', ev['p_visit_id'], ev['p_dumplings'][0]['count'], ev['p_dumplings'][0]['extras'])
+        await pg.locator('.lb-grid .leaders').nth(1).locator('li').first.click(); await pg.wait_for_timeout(700)
+        print('7 board viewer:', await pg.locator('.sheet h2').inner_text(), await pg.locator('.sheet .sq').count())
+        await pg.click('.sheet >> text=close')
+        print('9 total banner:', await pg.locator('.total-banner').inner_text(), '| rank bars:', await pg.locator('.rankbar').count(), '| first rank:', await pg.locator('.rankbar-num').first.inner_text())
+        await pg.goto('http://localhost:4173/#bingo'); await pg.wait_for_timeout(1000)
+        await pg.locator('.sq').nth(1).click(); await pg.wait_for_timeout(300)
+        await pg.click('text=📍 Drop a pin here'); await pg.wait_for_timeout(1200)
+        print('10 pin status:', await pg.locator('.sheet .help').filter(has_text='📍').first.inner_text())
+        await pg.click('text=Mark complete ✓'); await pg.wait_for_timeout(800)
+        bm = [a for f, a in calls if f == 'bingo_mark'][-1]
+        print('   bingo_mark pin:', bm['p_lat'], bm['p_lng'], bm['p_location'])
+        await pg.goto('http://localhost:4173/#board'); await pg.wait_for_timeout(1200)
+        print('   feed pin line:', await pg.locator('.post .pin-line').first.inner_text())
+        PHASE['p'] = 'admin'
+        await pg.goto('http://localhost:4173/admin'); await pg.wait_for_timeout(700)
+        await pg.fill('#ap', 'x'); await pg.click('button[type=submit]'); await pg.wait_for_timeout(1200)
+        print('11 unapproved screen:', await pg.locator('h2').first.inner_text(), '| code:', await pg.locator('.device-code').inner_text())
+        DEV['approved'] = True; await pg.click('button:has-text("Check again")'); await pg.wait_for_timeout(1000)
+        print('   after approval tabs:', await pg.locator('.seg-4 button').count())
+        print('   devices card:', await pg.locator('.device-list li').count(), '| approve btns:', await pg.locator('.device-list button', has_text='Approve').count(), '| this device marked:', await pg.locator('text=(this device)').count())
+        await pg.click('text=📰 Feed'); await pg.wait_for_timeout(1000)
+        print('8 admin deny btns:', await pg.locator('text=✗ Deny').count(), '| undo btns:', await pg.locator('text=↩ Undo deny').count())
+        await pg.locator('text=✗ Deny').first.click(); await pg.wait_for_timeout(500)
+        print('  patch:', [c for c in calls if c[0].startswith('PATCH')][-1])
+        await pg.click('text=🏠 Home'); await pg.wait_for_timeout(500); await pg.click('text=manage'); await pg.wait_for_timeout(500)
+        print('  players listed:', await pg.locator('.player-list li').count())
+        n0 = len(calls); await pg.click('.seg-4 >> text=🎯 Bingo'); await pg.wait_for_timeout(3000)
+        print('  pageerrors so far:', errs[-2:]); print('  admin bingo requests in 3s:', len(calls) - n0, '| edit btn:', await pg.locator('.card-head button.link').all_inner_texts())
+        await pg.screenshot(path='tests/e2e/shots/v5_admin_bingo.png')
+        await pg.locator('.card-head button.link', has_text='edit').click(); await pg.wait_for_timeout(500)
+        print('  needs-dumpling toggles:', await pg.locator('text=🥟 needs dumpling').count())
+        print('HEADER x-admin-device sent  player pages:', hdr['player'], ' admin pages:', hdr['admin'])
+        print('BAD SIGNATURES:', bad); print('pageerrors:', errs); await b.close()
+asyncio.run(main())

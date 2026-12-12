@@ -1,0 +1,99 @@
+# Winni's Dumplingathon: project context for Claude Code
+
+Party web app for Winni's birthday (party Dec 12, 2026; game runs ~2 weeks for 40–50 people).
+Built by Vish (the user, MCS UIUC / BS GT, first website) with Claude in claude.ai chat, then moved here.
+Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; mostly non-technical.
+
+## How the user likes to work
+- Technically precise communication. Staged implementation, **explicit invariants**, and
+  **debug instrumentation at every step** (`?debug=1` panel + `debugLog()`; keep adding events).
+- Every DB change ships as a **new, non-destructive, re-runnable migration**; never edit applied ones.
+- Ask before big or ambiguous changes; the user and their brother iterate on a design doc.
+- Deliver: code change + migration + a short UPDATE_*.md (setup steps + checks table) like the existing ones.
+
+## Stack
+- React 19 + TypeScript + Vite (`npm run dev`, `npm run build`, `npm run lint`). Node ≥ 20.19 (use nvm 22 in WSL).
+- Supabase (free tier): Postgres + RLS, Storage bucket `photos` (public), Realtime, Auth (admins only).
+- Vercel hosting, auto-deploy on push to `main`. `vercel.json` rewrites `/admin` → `index.html`.
+- Env: `.env.local` with `VITE_SUPABASE_URL` (origin only, no path) and `VITE_SUPABASE_ANON_KEY` (publishable key).
+- Dev box: Windows + WSL Ubuntu, repo at `~/dumplingathon`. SQL goes to Supabase via copy/paste:
+  `iconv -f utf-8 -t utf-16le <file.sql> | clip.exe` → Supabase SQL Editor → Run.
+
+## Layout
+```
+supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
+supabase/migrations/002..006     applied in order on prod (see "Deployed state")
+src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
+src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
+src/components/                  Account, Admin, Bingo, DumplingForm, Feed, FieldInput, Home, PhotoInput, DebugPanel
+src/lib/                         appState (freeze), bingo, geo, live (realtime), photos, session (PIN auth),
+                                 submit, supabase (client + admin device key), totals, types, router, formModel, debug
+tests/db/run.sh                  throwaway Postgres w/ Supabase stubs → all migrations twice → invariant tests
+tests/e2e/run.sh                 Playwright vs a fake backend: every flow + RPC-signature + header checks
+UPDATE_*.md, ADMIN.md, BINGO.md, STAGES_2-4.md   per-release notes the user followed (setup + checks)
+```
+Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Feed" tab) · `/admin` (real path).
+
+## Core model and invariants (enforced in Postgres, not just UI)
+- **Never delete game rows.** Hosts flip `excluded` (shown to users as "Denied"). Leaderboards and views count
+  only non-excluded, non-`replaced` rows, so un-denying restores everything exactly.
+- **No "approve".** Everything counts until denied. Denied posts stay visible, crossed out. The owner can
+  **edit & resubmit** a denied visit (`edit_visit`): old entries are marked `replaced`, new ones inserted.
+  A denied bingo square can be re-marked (counts from the new time).
+- **Accounts = nickname + 4-digit PIN** (`player_enter`). Nicknames unique case-insensitively. PIN bcrypt hashes
+  live in `player_secrets` (no client access). Sign-in returns a session token kept in localStorage; **every
+  player write takes `p_token`** and the server derives the player. 5 wrong PINs → 5 min lock. Legacy players
+  without a PIN are claimed by first sign-in. No device info is stored for players.
+- **Single write paths are SECURITY DEFINER RPCs**: `submit_visit`, `edit_visit`, `bingo_lock_board`,
+  `bingo_mark`, `bingo_unmark`, `player_enter/rename/sign_out`, `admin_set_pin`, `admin_rename_player`,
+  `admin_register_device`. Clients can't write tables directly (except admins: `excluded` and settings columns).
+- **Freeze switch** (`app_settings.frozen` + `flip_at`): live = (flip_at passed) ? frozen : !frozen, on the
+  server clock. Triggers block all player inserts/updates while frozen; admins are exempt. Reads are never blocked.
+- **Admin = admin user AND approved device.** `/admin` creates a random device key (localStorage) sent as the
+  `x-admin-device` header; `is_admin()` checks its SHA-256 in `admin_devices`. While
+  `app_settings.admin_enrollment_open` is true, new devices auto-approve; once locked they're pending until an
+  approved device approves them. Lockout recovery: `update public.app_settings set admin_enrollment_open = true;`
+  Shared admin login: Supabase user `admin@dumplingathon.com`; the page asks only for the password (never in code).
+- **Bingo:** 64 challenges, 4×4. Players pick 16 numbers (select / 🎲 random / 🔀 shuffle) and lock in; text is hidden
+  until locked; boards are immutable (trigger). `requires_dumpling` challenges complete only via a logged dumpling
+  (`bingo_position` on a dumpling entry); they count only while that entry counts. First-bingo and blackout times
+  are computed by views (`bingo_standings`), so exclusions recompute both ways. Squares can carry a pin + address.
+- **Photos:** optional, shrunk on-device to ≤1600px JPEG (~300–700 KB), path `photos/<player_id>/<uuid>.jpg`.
+  Submit waits for uploads; the DB verifies that the photo exists and belongs to the player.
+- **Realtime:** components refetch on any change ("refetch, don't patch"); 30 s polling only while realtime is down.
+- Idempotent submits via `client_submission_id`.
+
+## Deployed state (verify with the user before assuming)
+- Prod DB has had schema.sql + migrations 002–005 applied, and the v5 code deployed (as of 12/11 night).
+- **v6 (this repo state: migration 006 = site total, bingo pins, admin device allowlist) was delivered but may
+  not be applied/pushed yet.** 006 drops the old `bingo_mark(uuid,int,text,text)`, so the migration and the
+  code push must happen together. Ask: "Did you run 006 and push v6?" before making changes that build on it.
+- Device enrollment: the user plans to enroll 6 devices (theirs, Winni's, and the brother's laptop and phone), then lock.
+- Test data was cleaned of swear words by the user.
+
+## Open items / decisions
+- **Emojis and colors are being decided now.** Rating emojis are placeholders in `src/config/fields.ts`
+  (`emoji:`); colors are CSS variables at the top of `src/index.css`. Expect a theme pass when assets arrive.
+- Decided NO: trivia, max-per-restaurant limit.
+- Not done (offered earlier): upload a small thumbnail per photo so the feed downloads ~30 KB instead of the full
+  image. Free-tier egress is 5 GB uncached + 5 GB cached/month; a 2-week, 45-person run with full-size feed
+  photos is borderline. Thumbnails, or Supabase Pro ($25, also adds daily backups), would fix it.
+- Free Supabase projects pause after ~1 week without traffic.
+
+## Verify every change
+1. `npm run build && npm run lint` (warnings about set-state-in-effect / only-export-components are known).
+2. DB: `tests/db/run.sh` (needs local Postgres; see the header of the script). Add a test file for new invariants;
+   tests print values under `==` headings. Don't forget: admin steps need an enrolled device header (see the tests).
+3. UI: `tests/e2e/run.sh` (Playwright, fake backend). Extend `tests/e2e/mock_e2e.py` for new flows and add each
+   new RPC to `SIG` so parameter names are checked against the SQL. Selector gotcha: Playwright `text=Foo` is a
+   substring match and has repeatedly hit hint text instead of the button; prefer `button:has-text("Foo")`.
+4. Then the user tests on real phones against prod using the checks table in the UPDATE_*.md you write.
+
+## Gotchas learned the hard way
+- `VITE_SUPABASE_URL` must be the bare origin (a `/rest/v1/` suffix caused "Invalid path specified").
+- Vite reads env only at startup and Vercel bakes env vars in at build time (redeploy after changing them).
+- Keep the project in the WSL filesystem (not /mnt/c, not OneDrive).
+- Unzipping on Windows can drop dotfiles (.env.example, .gitignore). `.env.local` must stay ignored (`*.local`).
+- `create or replace function` can't rename parameters or change their types; drop the old signature first, and
+  drop *every* old write function that trusted a client-sent player_id.
+- Policies depend on `is_admin()`; keep its signature `() → boolean` and change only its body.

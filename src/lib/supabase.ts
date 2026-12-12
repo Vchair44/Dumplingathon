@@ -18,8 +18,28 @@ if (rawUrl) {
   }
 }
 
+// D1: on /admin only, this browser gets a random device key (kept in localStorage)
+// that is sent as x-admin-device on every request. The server stores only its
+// SHA-256 hash. Player pages never create or send one.
+export const ADMIN_DEVICE_KEY: string | null = (() => {
+  if (window.location.pathname.replace(/\/+$/, '') !== '/admin') return null;
+  try {
+    let k = localStorage.getItem('dumplingathon.adminDevice');
+    if (!k) {
+      const b = crypto.getRandomValues(new Uint8Array(32));
+      k = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('dumplingathon.adminDevice', k);
+    }
+    return k;
+  } catch {
+    return null; // storage blocked (private mode): this device can't be approved
+  }
+})();
+
 /** null when env is missing/invalid; the UI shows configError instead of crashing. */
-export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null;
+export const supabase: SupabaseClient | null = url && key
+  ? createClient(url, key, ADMIN_DEVICE_KEY ? { global: { headers: { 'x-admin-device': ADMIN_DEVICE_KEY } } } : undefined)
+  : null;
 
 export const configError: string | null = supabase
   ? null

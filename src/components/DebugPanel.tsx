@@ -1,10 +1,9 @@
 import { useState, useSyncExternalStore } from 'react';
 import { debugLog, getDebugEvents, subscribeDebug } from '../lib/debug';
-import { storageIsPersistent } from '../lib/player';
 import { configError, supabase, supabaseHost } from '../lib/supabase';
 
 /** On-screen debug info for phones. Shown only with ?debug=1. */
-export function DebugPanel({ playerId, nickname }: { playerId: string; nickname: string }) {
+export function DebugPanel({ playerId, nickname }: { playerId: string | null; nickname: string }) {
   const events = useSyncExternalStore(subscribeDebug, getDebugEvents);
   const [open, setOpen] = useState(true);
 
@@ -32,9 +31,8 @@ export function DebugPanel({ playerId, nickname }: { playerId: string; nickname:
         <>
           <table>
             <tbody>
-              <tr><td>player_id</td><td><code>{playerId}</code></td></tr>
+              <tr><td>player_id</td><td><code>{playerId ?? '(signed out)'}</code></td></tr>
               <tr><td>nickname</td><td><code>{JSON.stringify(nickname)}</code></td></tr>
-              <tr><td>storage</td><td>{storageIsPersistent ? 'localStorage ✓' : '⚠ memory only (resets on reload)'}</td></tr>
               <tr><td>supabase</td><td>{supabaseHost ?? '⚠ not configured'}</td></tr>
               <tr><td>secure ctx</td><td>{String(window.isSecureContext)}</td></tr>
             </tbody>

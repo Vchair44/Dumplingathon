@@ -44,7 +44,7 @@ export function Home({ app }: { app: AppState }) {
         <Countdown app={app} big />
         {app.live && <p><a href="#log">Log dumplings →</a> · <a href="#bingo">Play bingo →</a></p>}
       </section>
-      {s.home_blurb.trim() && <section className="card"><div className="blurb">{s.home_blurb}</div></section>}
+      {s.home_blurb.trim() && <section className="card"><div className="blurb"><Linkify text={s.home_blurb} /></div></section>}
       <RulesCard rules={s.dumpling_rules} />
     </>
   );
@@ -59,4 +59,27 @@ export function RulesCard({ rules, collapsible }: { rules: string[]; collapsible
   ) : (
     <section className="card"><h2>📜 Dumpling rules</h2>{body}</section>
   );
+}
+
+/** Turns URLs in plain text into links (e.g. the Partiful link). Text is never parsed as HTML. */
+export function Linkify({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g);
+  return <>{parts.map((p, i) => (i % 2 === 1 ? <a key={i} href={p} target="_blank" rel="noreferrer">{p}</a> : p))}</>;
+}
+
+/** Small countdown for the header; also keeps the browser tab title in sync. */
+export function HeaderCountdown({ app }: { app: AppState }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const s = app.settings;
+  const ms = s?.flip_at ? Date.parse(s.flip_at) - app.serverNow() : 0;
+  const show = !!s?.flip_at && ms > 0;
+  useEffect(() => {
+    document.title = show ? `${app.live ? 'Ends' : 'Opens'} in ${formatRemaining(ms)} · Winni's Dumplingathon 🥟` : "Winni's Dumplingathon 🥟";
+  });
+  if (!show) return null;
+  return <span className={`header-count ${app.live ? 'closing' : 'opening'}`}>{app.live ? '⏳ ends' : '⏳ opens'} {formatRemaining(ms)}</span>;
 }

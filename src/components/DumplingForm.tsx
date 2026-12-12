@@ -1,66 +1,76 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { DUMPLING_FIELDS, MAX_DUMPLINGS_PER_VISIT, VISIT_FIELDS } from '../config/fields';
+import type { BingoOption } from '../lib/bingo';
 import { debugLog } from '../lib/debug';
+import { usePinDrop } from '../lib/geo';
 import { emptyValues, validate, type FormErrors, type FormValues } from '../lib/formModel';
 import { getUploadsInFlight, subscribeUploads } from '../lib/photos';
 import { uuid } from '../lib/player';
-import { submitVisit } from '../lib/submit';
+import { editVisit, submitVisit, type DumplingValues } from '../lib/submit';
 import { FieldInput } from './FieldInput';
-
-interface Props {
-  playerId: string;
-  nickname: string;
-  disabled: boolean;
-  onSubmitted: (visitId: string, summary: string) => void;
-}
-
-interface DumplingRow {
-  rowId: string; // React key only, never sent
-  values: FormValues;
-}
-
-const newRow = (): DumplingRow => ({ rowId: uuid(), values: emptyValues(DUMPLING_FIELDS) });
 
 type Coords = { lat: number; lng: number } | null;
 
-export function DumplingForm({ playerId, nickname, disabled, onSubmitted }: Props) {
-  const [visit, setVisit] = useState<FormValues>(() => emptyValues(VISIT_FIELDS));
-  const [coords, setCoords] = useState<Coords>(null);
-  const [geoStatus, setGeoStatus] = useState<string>('');
-  const [rows, setRows] = useState<DumplingRow[]>(() => [newRow()]);
+interface Row extends DumplingValues { rowId: string }
+const newRow = (bingoPosition: number | null = null): Row =>
+  ({ rowId: uuid(), values: emptyValues(DUMPLING_FIELDS), bingoPosition });
+
+export interface EditSeed {
+  visitId: string;
+  visit: FormValues;
+  coords: Coords;
+  dumplings: DumplingValues[];
+}
+
+interface Props {
+  playerId: string;
+  disabled: boolean;
+  bingo: BingoOption[];                                   // empty if no locked board
+  preselect?: { position: number; nonce: number } | null; // "log a dumpling for this square"
+  edit?: EditSeed;                                        // edit + resubmit mode
+  onSubmitted: (visitId: string, summary: string) => void;
+  onCancel?: () => void;
+}
+
+export function DumplingForm({ playerId, disabled, bingo, preselect, edit, onSubmitted, onCancel }: Props) {
+  const [visit, setVisit] = useState<FormValues>(() => edit?.visit ?? emptyValues(VISIT_FIELDS));
+  const [coords, setCoords] = useState<Coords>(edit?.coords ?? null);
+  const geo = usePinDrop();
+  const geoStatus = geo.status;
+  const [rows, setRows] = useState<Row[]>(() =>
+    edit ? edit.dumplings.map((d) => ({ ...d, rowId: uuid() })) : [newRow()]);
   const [visitErrors, setVisitErrors] = useState<FormErrors>({});
   const [rowErrors, setRowErrors] = useState<Record<string, FormErrors>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  // Idempotency key: kept across retries of the SAME form, regenerated only after success.
   const [clientSubmissionId, setClientSubmissionId] = useState(uuid);
   const uploading = useSyncExternalStore(subscribeUploads, getUploadsInFlight);
 
-  const updateRow = (rowId: string, key: string, v: string | number | null) =>
-    setRows((rs) => rs.map((r) => (r.rowId === rowId ? { ...r, values: { ...r.values, [key]: v } } : r)));
+  // "Log a dumpling for this square" from the Bingo tab: attach to the first free row.
+  useEffect(() => {
+    if (!preselect) return;
+    setRows((rs) => {
+      const i = rs.findIndex((r) => r.bingoPosition === null);
+      if (i === -1) return [...rs, newRow(preselect.position)];
+      return rs.map((r, k) => (k === i ? { ...r, bingoPosition: preselect.position } : r));
+    });
+  }, [preselect]);
 
-  const locate = () => {
-    if (!navigator.geolocation) { setGeoStatus('Location not available on this device'); return; }
-    setGeoStatus('Locating…');
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        const c = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) };
-        setCoords(c);
-        setGeoStatus(`📍 ${c.lat}, ${c.lng} (±${Math.round(p.coords.accuracy)} m)`);
-        debugLog('geo.ok', { ...c, accuracy: p.coords.accuracy });
-      },
-      (e) => {
-        setGeoStatus(`Couldn't get location: ${e.message}`);
-        debugLog('geo.error', { code: e.code, message: e.message });
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
-  };
+  const updateRow = (rowId: string, patch: Partial<Row>) =>
+    setRows((rs) => rs.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)));
+
+  const locate = () => geo.drop((p) => {
+    setCoords({ lat: p.lat, lng: p.lng });
+    setVisit((v) => ({
+      ...v,
+      location_text: String(v.location_text ?? '').trim() ? v.location_text : (p.address ?? ''),
+      restaurant_name: String(v.restaurant_name ?? '').trim() ? v.restaurant_name : (p.placeName ?? ''),
+    }));
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || uploading > 0) return; // one in-flight request per form; never before photos finish (F3)
-
+    if (submitting || uploading > 0) return; // one in-flight request; never before photos finish (F3)
     const ve = validate(VISIT_FIELDS, visit);
     const re: Record<string, FormErrors> = {};
     for (const r of rows) {
@@ -69,63 +79,79 @@ export function DumplingForm({ playerId, nickname, disabled, onSubmitted }: Prop
     }
     setVisitErrors(ve);
     setRowErrors(re);
-    const nErr = Object.keys(ve).length + Object.keys(re).length;
     debugLog('form.validate', { visitErrors: ve, rowErrors: re });
-    if (nErr > 0) { setSubmitError('Fix the highlighted fields.'); return; }
+    if (Object.keys(ve).length + Object.keys(re).length > 0) { setSubmitError('Fix the highlighted fields.'); return; }
 
     setSubmitting(true);
     setSubmitError(null);
+    const input = { visit, coords, dumplings: rows.map(({ values, bingoPosition }) => ({ values, bingoPosition })) };
     try {
-      const visitId = await submitVisit({
-        playerId, nickname, clientSubmissionId, visit, coords, dumplings: rows.map((r) => r.values),
-      });
+      const visitId = edit ? await editVisit(edit.visitId, input) : await submitVisit(input, clientSubmissionId);
       const total = rows.reduce((s, r) => s + Number(r.values.count), 0);
       onSubmitted(visitId, `${total} dumpling${total === 1 ? '' : 's'} at ${String(visit.restaurant_name).trim()}`);
-      // Reset for the next restaurant; nickname lives outside this form and persists.
-      setVisit(emptyValues(VISIT_FIELDS));
-      setCoords(null);
-      setGeoStatus('');
-      setRows([newRow()]);
-      setClientSubmissionId(uuid());
+      if (!edit) {
+        setVisit(emptyValues(VISIT_FIELDS));
+        setCoords(null);
+        geo.clear();
+        setRows([newRow()]);
+        setClientSubmissionId(uuid());
+      }
     } catch (err) {
-      // Same clientSubmissionId is kept, so tapping Submit again is a safe retry.
-      setSubmitError(`Submit failed: ${(err as Error).message}. Your entries are kept. Try again.`);
+      setSubmitError(`${edit ? 'Resubmit' : 'Submit'} failed: ${(err as Error).message}. Your entries are kept. Try again.`);
     } finally {
       setSubmitting(false);
     }
   };
 
+  const used = new Set(rows.map((r) => r.bingoPosition).filter((p): p is number => p !== null));
+
   return (
     <form onSubmit={handleSubmit} noValidate>
       <section className="card">
-        <h2>Restaurant</h2>
         {VISIT_FIELDS.map((f) => (
-          <FieldInput key={f.key} field={f} idPrefix="visit" playerId={playerId} value={visit[f.key]} error={visitErrors[f.key]}
-            onChange={(v) => setVisit((s) => ({ ...s, [f.key]: v }))} />
+          <div key={f.key}>
+            <FieldInput field={f} idPrefix="visit" playerId={playerId} value={visit[f.key]} error={visitErrors[f.key]}
+              onChange={(v) => setVisit((s) => ({ ...s, [f.key]: v }))} />
+            {f.key === 'location_text' && (
+              <div className="field">
+                <button type="button" className="secondary" onClick={locate}>
+                  {coords ? '📍 Update my location' : '📍 Use my location'}
+                </button>
+                {coords && <button type="button" className="link" onClick={() => { setCoords(null); geo.clear(); }}>clear pin</button>}
+                {geoStatus && <div className="help">{geoStatus}</div>}
+              </div>
+            )}
+          </div>
         ))}
-        <div className="field">
-          <button type="button" className="secondary" onClick={locate}>
-            {coords ? 'Update pin' : 'Drop a pin at my location'}
-          </button>
-          {coords && <button type="button" className="link" onClick={() => { setCoords(null); setGeoStatus(''); }}>clear</button>}
-          {geoStatus && <div className="help">{geoStatus}</div>}
-        </div>
       </section>
 
       {rows.map((r, i) => (
         <section className="card" key={r.rowId}>
-          <div className="card-head">
-            <h2>Dumpling #{i + 1}</h2>
-            {rows.length > 1 && (
-              <button type="button" className="link danger" onClick={() => setRows((rs) => rs.filter((x) => x.rowId !== r.rowId))}>
-                remove
-              </button>
-            )}
-          </div>
+          {rows.length > 1 && (
+            <div className="card-head">
+              <span className="help">Dumpling {i + 1} of {rows.length}</span>
+              <button type="button" className="link danger" onClick={() => setRows((rs) => rs.filter((x) => x.rowId !== r.rowId))}>remove</button>
+            </div>
+          )}
           {DUMPLING_FIELDS.map((f) => (
-            <FieldInput key={f.key} field={f} idPrefix={r.rowId} playerId={playerId} value={r.values[f.key]} error={rowErrors[r.rowId]?.[f.key]}
-              onChange={(v) => updateRow(r.rowId, f.key, v)} />
+            <FieldInput key={f.key} field={f} idPrefix={r.rowId} playerId={playerId} value={r.values[f.key]}
+              error={rowErrors[r.rowId]?.[f.key]}
+              onChange={(v) => updateRow(r.rowId, { values: { ...r.values, [f.key]: v } })} />
           ))}
+          {bingo.length > 0 && (
+            <div className="field">
+              <label className="field-label" htmlFor={`${r.rowId}-bingo`}>🎯 Counts for a bingo square <span className="opt">(optional)</span></label>
+              <select id={`${r.rowId}-bingo`} value={r.bingoPosition ?? ''}
+                onChange={(e) => updateRow(r.rowId, { bingoPosition: e.target.value === '' ? null : Number(e.target.value) })}>
+                <option value="">None</option>
+                {bingo.map((o) => (
+                  <option key={o.position} value={o.position} disabled={used.has(o.position) && r.bingoPosition !== o.position}>
+                    {o.requires ? '🥟 ' : ''}#{o.number} {o.text.slice(0, 60)}{o.done ? ' ✓' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </section>
       ))}
 
@@ -137,8 +163,9 @@ export function DumplingForm({ playerId, nickname, disabled, onSubmitted }: Prop
 
       {submitError && <div className="banner error-banner">{submitError}</div>}
       <button type="submit" className="primary wide" disabled={disabled || submitting || uploading > 0}>
-        {submitting ? 'Submitting…' : uploading > 0 ? `Waiting for ${uploading} photo${uploading === 1 ? '' : 's'}…` : 'Submit'}
+        {submitting ? 'Submitting…' : uploading > 0 ? `Waiting for ${uploading} photo${uploading === 1 ? '' : 's'}…` : edit ? 'Resubmit' : 'Submit'}
       </button>
+      {onCancel && <button type="button" className="link" onClick={onCancel}>cancel</button>}
     </form>
   );
 }

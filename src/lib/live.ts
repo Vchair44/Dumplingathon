@@ -59,12 +59,15 @@ export function useLiveRefresh(load: () => Promise<void>, label: string, tables:
         schedule(`realtime:${table}`);
       });
     }
+    let isLive = false;
     ch.subscribe((s, err) => {
       debugLog(`live.${label}.channel`, { status: s, err: err?.message });
+      isLive = s === 'SUBSCRIBED';
       setStatus(s === 'SUBSCRIBED' ? 'live' : s === 'CLOSED' || s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' ? 'offline' : 'connecting');
     });
 
-    const poll = setInterval(() => void run('poll'), POLL_MS);
+    // Fallback polling only while realtime is down (saves bandwidth when live).
+    const poll = setInterval(() => { if (!isLive) void run('poll'); }, POLL_MS);
     const onVis = () => { if (document.visibilityState === 'visible') void run('visible'); };
     document.addEventListener('visibilitychange', onVis);
 

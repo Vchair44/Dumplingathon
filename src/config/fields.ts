@@ -22,30 +22,37 @@ export interface FieldDef {
   help?: string;
   min?: number; // int only
   max?: number; // int only; text/textarea: max length
+  emoji?: string; // rating only: the icon shown 1–5 times (input + feed)
 }
 
 // Columns the DB actually has (excluding lat/lng, handled by the location button).
 export const VISIT_COLUMNS = ['restaurant_name', 'location_text', 'notes', 'photo_path'] as const;
 export const DUMPLING_COLUMNS = ['name', 'count', 'final_rating', 'notes', 'photo_path'] as const;
 
+// The "📍 Use my location" button is rendered right after location_text (above notes).
 export const VISIT_FIELDS: FieldDef[] = [
   { key: 'restaurant_name', label: 'Restaurant', type: 'text', storage: 'column', required: true, max: 120, placeholder: 'e.g. Din Tai Fung' },
   { key: 'photo_path', label: 'Restaurant photo', type: 'photo', storage: 'column' },
-  { key: 'location_text', label: 'Location / address', type: 'text', storage: 'column', max: 200, placeholder: 'Optional' },
+  { key: 'location_text', label: 'Location / address', type: 'text', storage: 'column', max: 200, placeholder: 'Optional, or use the button below' },
   { key: 'notes', label: 'Notes', type: 'textarea', storage: 'column', max: 2000 },
 ];
 
+// Rating emojis are placeholders until the final assets arrive: change `emoji` here.
 export const DUMPLING_FIELDS: FieldDef[] = [
+  { key: 'name', label: 'Dumpling kind', type: 'text', storage: 'column', required: true, max: 80, placeholder: 'e.g. Pork XLB' },
   { key: 'photo_path', label: 'Dumpling photo', type: 'photo', storage: 'column' },
-  { key: 'name', label: 'Dumpling', type: 'text', storage: 'column', required: true, max: 80, placeholder: 'e.g. Pork XLB' },
   { key: 'count', label: 'How many did you eat?', type: 'int', storage: 'column', required: true, min: 1, max: 500 },
-  { key: 'flavor', label: 'Flavor', type: 'rating', storage: 'extras' },
-  { key: 'structure', label: 'Structure', type: 'rating', storage: 'extras' },
-  { key: 'holdableness', label: 'Holdableness', type: 'rating', storage: 'extras' },
-  { key: 'heat', label: 'Heat (spice)', type: 'rating', storage: 'extras' },
-  { key: 'final_rating', label: 'Final rating', type: 'rating', storage: 'column', required: true },
-  { key: 'notes', label: 'Notes', type: 'textarea', storage: 'column', max: 2000 },
+  { key: 'flavor', label: 'Flavor', type: 'rating', storage: 'extras', emoji: '😋' },
+  { key: 'structure', label: 'Structure', type: 'rating', storage: 'extras', emoji: '🧱' },
+  { key: 'holdableness', label: 'Holdableness', type: 'rating', storage: 'extras', emoji: '🤲' },
+  { key: 'heat', label: 'Heat (spice)', type: 'rating', storage: 'extras', emoji: '🌶️' },
+  { key: 'final_rating', label: 'Final rating', type: 'rating', storage: 'column', required: true, emoji: '⭐' },
+  { key: 'notes', label: 'Notes', type: 'textarea', storage: 'column', max: 2000, placeholder: 'Why is this a dumpling? e.g. "this is a dumpling because Winni said so"' },
 ];
+
+/** Rating fields stored in extras, for showing ratings in the feed. */
+export const EXTRA_RATINGS = DUMPLING_FIELDS.filter((f) => f.type === 'rating' && f.storage === 'extras');
+export const FINAL_EMOJI = DUMPLING_FIELDS.find((f) => f.key === 'final_rating')?.emoji ?? '⭐';
 
 export const MAX_DUMPLINGS_PER_VISIT = 30; // must match submit_visit()
 

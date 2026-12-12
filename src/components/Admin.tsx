@@ -1,11 +1,10 @@
 import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useState } from 'react';
 import { debugLog } from '../lib/debug';
-import { timeAgo, useLiveRefresh } from '../lib/live';
-import { photoUrl, supabase } from '../lib/supabase';
-import { VISIT_SELECT, type VisitRow } from '../lib/types';
-import { LiveDot } from './Board';
-import { clock, COMPLETION_COLS, loadChallenges, type Completion } from '../lib/bingo';
+import { useLiveRefresh } from '../lib/live';
+import { ADMIN_DEVICE_KEY, photoUrl, supabase } from '../lib/supabase';
+import { Feed, LiveDot } from './Feed';
+import { clock, COMPLETION_COLS, loadChallenges, type Challenge, type Completion } from '../lib/bingo';
 import { computeLive, formatWhen, type AppSettings, type AppState } from '../lib/appState';
 import { Countdown } from './Home';
 
@@ -22,7 +21,8 @@ const ADMIN_EMAIL = 'admin@dumplingathon.com';
  */
 export function Admin({ app }: { app: AppState }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const [dev, setDev] = useState<DeviceStatus | null>(null);
+  const [check, setCheck] = useState(0);
 
   useEffect(() => {
     if (!supabase) return;
@@ -31,18 +31,41 @@ export function Admin({ app }: { app: AppState }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // D2: register/look up this device after sign-in.
   useEffect(() => {
-    if (!supabase || !session) { setIsAdmin(null); return; }
-    void supabase.rpc('is_admin').then(({ data, error }) => {
-      debugLog('admin.is_admin', { email: session.user.email, data, error: error?.message });
-      setIsAdmin(data === true);
+    if (!supabase || !session) { setDev(null); return; }
+    if (!ADMIN_DEVICE_KEY) { setDev({ admin: true, approved: false, code: '—', noStorage: true }); return; }
+    void supabase.rpc('admin_register_device', { p_device_key: ADMIN_DEVICE_KEY, p_label: deviceLabel() }).then(({ data, error }) => {
+      debugLog('admin.device', { email: session.user.email, data, error: error?.message });
+      setDev(error ? { admin: false, approved: false, code: '—' } : (data as DeviceStatus));
     });
-  }, [session]);
+  }, [session, check]);
 
   if (!supabase) return null;
   if (!session) return <Login />;
-  if (isAdmin === null) return <p className="help">Checking admin access…</p>;
-  if (!isAdmin) {
+  if (dev === null) return <p className="help">Checking admin access…</p>;
+  if (dev.admin && !dev.approved) {
+    return (
+      <section className="card">
+        <h2>🔒 This device isn't approved</h2>
+        {dev.noStorage ? (
+          <p>This browser blocks storage (private mode?), so it can't be approved. Use a normal browser window.</p>
+        ) : dev.revoked ? (
+          <p>This device was removed from the admin list.</p>
+        ) : (
+          <>
+            <p>Device code: <strong className="device-code">{dev.code}</strong></p>
+            <p className="help">On an approved device, open Admin → Home → 🔐 Devices and approve the device with this code. Then tap Check again.</p>
+          </>
+        )}
+        <div className="row-btns">
+          <button type="button" className="primary" onClick={() => setCheck((c) => c + 1)}>Check again</button>
+          <button type="button" className="link" onClick={() => void supabase!.auth.signOut()}>sign out</button>
+        </div>
+      </section>
+    );
+  }
+  if (!dev.admin) {
     return (
       <section className="card">
         <h2>Not an admin</h2>
@@ -53,6 +76,101 @@ export function Admin({ app }: { app: AppState }) {
     );
   }
   return <AdminTabs email={session.user.email ?? ''} app={app} />;
+}
+
+interface DeviceStatus { admin: boolean; approved: boolean; revoked?: boolean; code: string; noStorage?: boolean }
+
+/** Friendly default label like "iPhone · Safari" (editable in the Devices list). */
+function deviceLabel(): string {
+  const ua = navigator.userAgent;
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac'
+    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Device';
+  const br = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  return `${os} · ${br}`;
+}
+
+// ---------------------------------------------------------------------
+// Devices: approve / revoke / rename, lock enrollment (D1–D3)
+// ---------------------------------------------------------------------
+interface AdminDevice { id: string; key_hash: string; label: string; approved: boolean; revoked: boolean; created_at: string; last_seen: string | null }
+
+function DevicesAdmin({ app }: { app: AppState }) {
+  const [devices, setDevices] = useState<AdminDevice[] | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmLock, setConfirmLock] = useState(false);
+  const load = useCallback(async () => {
+    const { data, error } = await supabase!.from('admin_devices').select('*').order('created_at');
+    if (error) throw new Error(error.message);
+    setDevices(data as AdminDevice[]);
+  }, []);
+  useLiveRefresh(load, 'devices', ['admin_devices']);
+
+  const open = app.settings?.admin_enrollment_open ?? true;
+  const myHash = useDeviceHash();
+
+  const patch = async (id: string, p: Partial<AdminDevice>) => {
+    setMsg(null);
+    const { data, error } = await supabase!.from('admin_devices').update(p).eq('id', id).select('id');
+    debugLog('admin.device.update', { id, p, rows: data?.length, error: error?.message });
+    if (error || data?.length !== 1) setMsg({ ok: false, text: error?.message ?? 'Nothing changed. Is this device still approved?' });
+    await load().catch(() => {});
+  };
+  const setOpen = async (next: boolean) => {
+    setConfirmLock(false);
+    const err = await saveSettings({ admin_enrollment_open: next });
+    await app.reload().catch(() => {});
+    setMsg(err ? { ok: false, text: err } : { ok: true, text: next ? 'Enrollment reopened: new admin devices are approved on sign-in.' : 'Locked: only approved devices can use /admin.' });
+  };
+
+  const active = (devices ?? []).filter((d) => d.approved && !d.revoked);
+  return (
+    <section className="card">
+      <h2>🔐 Devices ({active.length} approved)</h2>
+      <div className={`banner ${open ? 'ok-banner' : 'lock-banner'}`}>
+        {open ? '🔓 Enrollment OPEN: any device that signs in with the password is approved automatically.'
+          : '🔒 LOCKED: only the devices below can use /admin. New devices show up as pending.'}
+      </div>
+      <ul className="plain device-list">
+        {(devices ?? []).map((d) => (
+          <li key={d.id} className={d.revoked ? 'is-excluded' : ''}>
+            <div className="grow">
+              <strong>{d.label}</strong>{d.key_hash === myHash && <span className="help"> (this device)</span>}
+              <div className="help">code {d.key_hash.slice(0, 8).toUpperCase()} · {d.revoked ? 'removed' : d.approved ? '✓ approved' : '⏳ pending'}</div>
+            </div>
+            <span className="row-btns">
+              {!d.approved && !d.revoked && <button type="button" className="primary small" onClick={() => void patch(d.id, { approved: true })}>Approve</button>}
+              {!d.revoked && d.key_hash !== myHash && <button type="button" className="link danger" onClick={() => void patch(d.id, { revoked: true })}>remove</button>}
+              {d.revoked && <button type="button" className="link" onClick={() => void patch(d.id, { revoked: false, approved: true })}>restore</button>}
+              <button type="button" className="link" onClick={() => {
+                const l = window.prompt('Name this device:', d.label);
+                if (l && l.trim()) void patch(d.id, { label: l.trim().slice(0, 60) });
+              }}>rename</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {open ? (
+        <button type="button" className={`primary wide ${confirmLock ? 'danger-bg' : ''}`}
+          onClick={() => (confirmLock ? void setOpen(false) : setConfirmLock(true))}>
+          {confirmLock ? `Tap again: lock to these ${active.length} devices` : '🔒 Lock enrollment'}
+        </button>
+      ) : (
+        <button type="button" className="link" onClick={() => void setOpen(true)}>reopen enrollment</button>
+      )}
+      <p className="help">Each browser counts as its own device (Chrome and Safari on one laptop = 2). Clearing site data or a private window makes a new device. Locked out? See UPDATE_12-12.md for the one-line recovery.</p>
+      {msg && <div className={`banner ${msg.ok ? 'ok-banner' : 'error-banner'}`}>{msg.text}</div>}
+    </section>
+  );
+}
+
+function useDeviceHash(): string | null {
+  const [h, setH] = useState<string | null>(null);
+  useEffect(() => {
+    if (!ADMIN_DEVICE_KEY || !crypto.subtle) return;
+    void crypto.subtle.digest('SHA-256', new TextEncoder().encode(ADMIN_DEVICE_KEY))
+      .then((buf) => setH([...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('')));
+  }, []);
+  return h;
 }
 
 type AdminTab = 'home' | 'feed' | 'bingo' | 'submission';
@@ -71,8 +189,8 @@ function AdminTabs({ email, app }: { email: string; app: AppState }) {
           <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
         ))}
       </div>
-      {tab === 'home' && <HomeAdmin app={app} />}
-      {tab === 'feed' && <AdminList />}
+      {tab === 'home' && <><HomeAdmin app={app} /><PlayersAdmin /><DevicesAdmin app={app} /></>}
+      {tab === 'feed' && <Feed playerId={null} admin />}
       {tab === 'bingo' && <><ChallengeEditor /><BingoAdmin /></>}
       {tab === 'submission' && <RulesAdmin app={app} />}
     </>
@@ -206,6 +324,64 @@ function HomeAdmin({ app }: { app: AppState }) {
 }
 
 // ---------------------------------------------------------------------
+// Players: rename / reset PIN (A5)
+// ---------------------------------------------------------------------
+function PlayersAdmin() {
+  const [players, setPlayers] = useState<{ id: string; nickname: string }[] | null>(null);
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = useCallback(async () => {
+    const { data, error } = await supabase!.from('players').select('id, nickname').order('nickname');
+    if (error) throw new Error(error.message);
+    setPlayers(data as { id: string; nickname: string }[]);
+  }, []);
+  useLiveRefresh(load, 'players', ['players']);
+
+  const act = async (fn: string, args: Record<string, unknown>, ok: string) => {
+    setMsg(null);
+    const { error } = await supabase!.rpc(fn, args);
+    debugLog(`admin.${fn}`, { args, error: error?.message });
+    setMsg(error ? { ok: false, text: error.message } : { ok: true, text: ok });
+    await load().catch(() => {});
+  };
+
+  const shown = (players ?? []).filter((p) => p.nickname.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>👥 Players ({players?.length ?? '…'})</h2>
+        <button type="button" className="link" onClick={() => setOpen(!open)}>{open ? 'hide' : 'manage'}</button>
+      </div>
+      <p className="help">Reset a forgotten PIN or fix a nickname. Resetting a PIN signs that player out everywhere.</p>
+      {open && (
+        <>
+          <input type="search" placeholder="Find a player" value={q} onChange={(e) => setQ(e.target.value)} />
+          <ul className="plain player-list">
+            {shown.map((p) => (
+              <li key={p.id}>
+                <strong>{p.nickname}</strong>
+                <span className="row-btns">
+                  <button type="button" className="link" onClick={() => {
+                    const pin = window.prompt(`New 4-digit PIN for ${p.nickname}:`);
+                    if (pin !== null) void act('admin_set_pin', { p_player_id: p.id, p_pin: pin.trim() }, `PIN for ${p.nickname} reset.`);
+                  }}>reset PIN</button>
+                  <button type="button" className="link" onClick={() => {
+                    const name = window.prompt(`New nickname for ${p.nickname}:`, p.nickname);
+                    if (name !== null && name.trim() && name.trim() !== p.nickname) void act('admin_rename_player', { p_player_id: p.id, p_nickname: name }, 'Renamed.');
+                  }}>rename</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {msg && <div className={`banner ${msg.ok ? 'ok-banner' : 'error-banner'}`}>{msg.text}</div>}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------
 // Submission: editable rule list
 // ---------------------------------------------------------------------
 function RulesAdmin({ app }: { app: AppState }) {
@@ -266,7 +442,7 @@ function RulesAdmin({ app }: { app: AppState }) {
 // ---------------------------------------------------------------------
 // Bingo: editable challenge list
 // ---------------------------------------------------------------------
-interface ChallengeRow { number: number; text: string; active: boolean }
+interface ChallengeRow { number: number; text: string; active: boolean; requires_dumpling: boolean }
 
 function ChallengeEditor() {
   const [rows, setRows] = useState<ChallengeRow[] | null>(null);
@@ -277,7 +453,7 @@ function ChallengeEditor() {
   const [open, setOpen] = useState(false);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase!.from('bingo_challenges').select('number, text, active').order('number');
+    const { data, error } = await supabase!.from('bingo_challenges').select('number, text, active, requires_dumpling').order('number');
     if (error) throw new Error(error.message);
     setRows(data as ChallengeRow[]);
   }, []);
@@ -319,7 +495,7 @@ function ChallengeEditor() {
       </div>
       <p className="help">
         {active} active {active < 16 && <strong className="error">(boards need at least 16!)</strong>}. New boards draw from
-        active challenges. Already-dealt boards keep their numbers, but text edits show up on them live.
+        active challenges. Locked boards keep their numbers, but text edits show up on them live. Tick 🥟 for challenges that must be completed by logging a dumpling.
       </p>
       {open && rows && (
         <>
@@ -336,6 +512,8 @@ function ChallengeEditor() {
                       onClick={() => void update(r.number, { text: val.trim() })}>Save</button>}
                     <label className="check small"><input type="checkbox" checked={r.active} disabled={busy === r.number}
                       onChange={(e) => void update(r.number, { active: e.target.checked })} /> active</label>
+                    <label className="check small" title="Completed by logging a dumpling for it"><input type="checkbox" checked={r.requires_dumpling} disabled={busy === r.number}
+                      onChange={(e) => void update(r.number, { requires_dumpling: e.target.checked })} /> 🥟 needs dumpling</label>
                   </div>
                 </li>
               );
@@ -373,7 +551,7 @@ interface AdminBoard {
 
 function BingoAdmin() {
   const [boards, setBoards] = useState<AdminBoard[] | null>(null);
-  const [challenges, setChallenges] = useState<Map<number, string>>(new Map());
+  const [challenges, setChallenges] = useState<Map<number, Challenge>>(new Map());
   const [filter, setFilter] = useState('');
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -409,7 +587,7 @@ function BingoAdmin() {
       </section>
       {error && <div className="banner error-banner">{error}</div>}
       {boards === null ? <p className="help">Loading…</p> : shown.map((b) => {
-        const marks = b.bingo_completions.filter((c) => !c.retracted).sort((x, y) => y.completed_at.localeCompare(x.completed_at));
+        const marks = (b.bingo_completions ?? []).filter((c) => !c.retracted).sort((x, y) => y.completed_at.localeCompare(x.completed_at));
         return (
           <article key={b.id} className={`card admin-visit ${b.excluded ? 'is-excluded' : ''}`}>
             <div className="card-head">
@@ -426,7 +604,7 @@ function BingoAdmin() {
                     <li key={c.id} className={c.excluded ? 'is-excluded' : ''}>
                       {p ? <a href={p} target="_blank" rel="noreferrer"><img src={p} alt="" loading="lazy" /></a> : <div className="no-photo">🎯</div>}
                       <div className="grow">
-                        <div><strong>#{n}</strong> {challenges.get(n)}</div>
+                        <div><strong>#{n}</strong> {challenges.get(n)?.text}</div>
                         <div className="help">{clock(c.completed_at)}{c.note ? ` · ${c.note}` : ''}</div>
                       </div>
                       <ToggleBtn excluded={c.excluded} busy={pending.has(c.id)} onClick={() => void toggle('bingo_completions', c.id, !c.excluded)} />
@@ -474,85 +652,6 @@ function Login() {
       <button type="submit" className="primary wide" disabled={busy || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
       {!otherAccount && <button type="button" className="link" onClick={() => { setOtherAccount(true); setEmail(''); }}>use a different account</button>}
     </form>
-  );
-}
-
-function AdminList() {
-  const [visits, setVisits] = useState<VisitRow[] | null>(null);
-  const [filter, setFilter] = useState('');
-  const [onlyExcluded, setOnlyExcluded] = useState(false);
-  const [pending, setPending] = useState<Set<string>>(new Set());
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    const { data, error } = await supabase!.from('restaurant_visits').select(VISIT_SELECT)
-      .order('created_at', { ascending: false }).limit(500);
-    if (error) { setError(error.message); throw new Error(error.message); }
-    setVisits(data as unknown as VisitRow[]);
-  }, []);
-  const status = useLiveRefresh(load, 'admin');
-
-  const toggle = async (table: 'restaurant_visits' | 'dumpling_entries', id: string, next: boolean) => {
-    setPending((p) => new Set(p).add(id));
-    setError(null);
-    setError(await setExcluded(table, id, next)); // A0 check inside
-    await load().catch(() => {});
-    setPending((p) => { const n = new Set(p); n.delete(id); return n; });
-  };
-
-  const q = filter.trim().toLowerCase();
-  const shown = (visits ?? []).filter((v) =>
-    (!q || v.nickname.toLowerCase().includes(q) || v.restaurant_name.toLowerCase().includes(q)) &&
-    (!onlyExcluded || v.excluded || v.dumpling_entries.some((e) => e.excluded)),
-  );
-
-  return (
-    <>
-      <section className="card">
-        <div className="card-head"><h2>📰 Feed</h2><LiveDot status={status} /></div>
-        <p className="help">Everything counts as soon as it's submitted. Tap Approved to deny an entry, or Denied to approve it again.</p>
-        <input type="search" placeholder="Filter by player or restaurant" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <label className="check"><input type="checkbox" checked={onlyExcluded} onChange={(e) => setOnlyExcluded(e.target.checked)} /> Only show denied</label>
-      </section>
-      {error && <div className="banner error-banner">{error}</div>}
-      {visits === null ? <p className="help">Loading…</p> : shown.map((v) => {
-        const vp = photoUrl(v.photo_path);
-        return (
-          <article key={v.id} className={`card admin-visit ${v.excluded ? 'is-excluded' : ''}`}>
-            <div className="card-head">
-              <div>
-                <strong>{v.nickname}</strong> @ <strong>{v.restaurant_name}</strong>
-                <div className="help">
-                  {timeAgo(v.created_at)}{v.location_text ? ` · ${v.location_text}` : ''}
-                  {v.lat !== null && <> · <a href={`https://maps.google.com/?q=${v.lat},${v.lng}`} target="_blank" rel="noreferrer">pin</a></>}
-                </div>
-              </div>
-              <ToggleBtn excluded={v.excluded} busy={pending.has(v.id)} onClick={() => void toggle('restaurant_visits', v.id, !v.excluded)} />
-            </div>
-            {v.excluded && <div className="help">Whole visit denied: none of its dumplings count.</div>}
-            {vp && <img className="feed-photo" src={vp} alt="" loading="lazy" />}
-            {v.notes && <p className="help">{v.notes}</p>}
-            <ul className="feed-entries">
-              {v.dumpling_entries.map((e) => {
-                const p = photoUrl(e.photo_path);
-                const ratings = Object.entries(e.extras ?? {}).map(([k, val]) => `${k} ${String(val)}`).join(' · ');
-                return (
-                  <li key={e.id} className={e.excluded ? 'is-excluded' : ''}>
-                    {p ? <a href={p} target="_blank" rel="noreferrer"><img src={p} alt="" loading="lazy" /></a> : <div className="no-photo">🥟</div>}
-                    <div className="grow">
-                      <div><strong>{e.name}</strong> × {e.count} · final {e.final_rating}/5</div>
-                      {ratings && <div className="help">{ratings}</div>}
-                      {e.notes && <div className="help">{e.notes}</div>}
-                    </div>
-                    <ToggleBtn excluded={e.excluded} busy={pending.has(e.id)} onClick={() => void toggle('dumpling_entries', e.id, !e.excluded)} />
-                  </li>
-                );
-              })}
-            </ul>
-          </article>
-        );
-      })}
-    </>
   );
 }
 

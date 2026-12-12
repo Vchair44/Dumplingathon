@@ -1,0 +1,382 @@
+import { useCallback, useMemo, useState } from 'react';
+import { DUMPLING_FIELDS, EXTRA_RATINGS, FINAL_EMOJI, VISIT_FIELDS } from '../config/fields';
+import { COMPLETION_COLS, loadChallenges, type Challenge, type Completion, type Standing } from '../lib/bingo';
+import { debugLog } from '../lib/debug';
+import type { FormValues } from '../lib/formModel';
+import { timeAgo, useLiveRefresh, type LiveStatus } from '../lib/live';
+import { photoUrl, supabase } from '../lib/supabase';
+import { VISIT_SELECT, type EntryRow, type LeaderRow, type VisitRow } from '../lib/types';
+import { BoardViewer, PinLine } from './Bingo';
+import { DumplingForm, type EditSeed } from './DumplingForm';
+
+const FEED_LIMIT = 60;
+const TOP_N = 5;
+const FEED_TABLES = ['restaurant_visits', 'dumpling_entries', 'bingo_completions', 'bingo_boards', 'bingo_challenges', 'players'];
+
+export function LiveDot({ status }: { status: LiveStatus }) {
+  const text = status === 'live' ? 'live' : status === 'connecting' ? 'connecting…' : 'offline, refreshing every 30s';
+  return <span className={`live-dot ${status}`}>● {text}</span>;
+}
+
+/** Admin toggle with the A0 "exactly one row changed" check. */
+export async function setExcluded(table: string, id: string, next: boolean): Promise<string | null> {
+  const { data, error } = await supabase!.from(table).update({ excluded: next }).eq('id', id).select('id, excluded');
+  debugLog('admin.toggle', { table, id, next, rows: data?.length, error: error?.message });
+  if (error) return error.message;
+  if (data?.length !== 1) return `Update affected ${data?.length ?? 0} rows (expected 1). Are you still an admin?`;
+  return null;
+}
+
+// ---------------------------------------------------------------------
+// Leaderboards
+// ---------------------------------------------------------------------
+interface RankRow { key: string; name: string; score: string; sort: number[]; me: boolean; onClick?: () => void }
+
+function rank(rows: RankRow[]): (RankRow & { rank: number })[] {
+  let prev = '';
+  let r = 0;
+  return rows.map((row, i) => {
+    const k = row.sort.join(',');
+    if (k !== prev) { r = i + 1; prev = k; }
+    return { ...row, rank: r };
+  });
+}
+
+function RankList({ rows, empty }: { rows: RankRow[]; empty: string }) {
+  const [all, setAll] = useState(false);
+  const ranked = rank(rows);
+  const shown = all ? ranked : ranked.slice(0, TOP_N);
+  if (rows.length === 0) return <p className="help">{empty}</p>;
+  return (
+    <>
+      <ol className={`leaders ${all ? 'scroll' : ''}`}>
+        {shown.map((r) => (
+          <li key={r.key} className={`${r.me ? 'me' : ''} ${r.onClick ? 'tappable' : ''}`} onClick={r.onClick}>
+            <span className="rank">{r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</span>
+            <span className="who">{r.name}{r.me && ' (you)'}</span>
+            <span className="score">{r.score}</span>
+          </li>
+        ))}
+      </ol>
+      {rows.length > TOP_N && (
+        <button type="button" className="link" onClick={() => setAll(!all)}>{all ? 'Show top 5' : `Show everyone (${rows.length})`}</button>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Feed
+// ---------------------------------------------------------------------
+type Item = { kind: 'visit'; at: string; v: VisitRow } | { kind: 'square'; at: string; c: Completion };
+
+export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }: {
+  playerId: string | null;
+  admin?: boolean;
+  myCompletions?: Completion[];
+  bingoOptions?: import('../lib/bingo').BingoOption[];
+  onEdited?: () => void;
+}) {
+  const [leaders, setLeaders] = useState<LeaderRow[] | null>(null);
+  const [standings, setStandings] = useState<Standing[]>([]);
+  const [names, setNames] = useState<Map<string, string>>(new Map());
+  const [visits, setVisits] = useState<VisitRow[] | null>(null);
+  const [squares, setSquares] = useState<Completion[]>([]);
+  const [challenges, setChallenges] = useState<Map<number, Challenge>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<'total' | 'unique'>('total');
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState<'all' | 'visit' | 'square'>('all');
+  const [person, setPerson] = useState<string | null>(null); // player's own feed
+  const [viewing, setViewing] = useState<Standing | null>(null);
+  const [editing, setEditing] = useState<VisitRow | null>(null);
+  const [pending, setPending] = useState<Set<string>>(new Set());
+
+  const load = useCallback(async () => {
+    if (!supabase) return;
+    const [lb, st, pl, vs, sq, ch] = await Promise.all([
+      supabase.from('leaderboard').select('*'),
+      supabase.from('bingo_standings').select('*'),
+      supabase.from('players').select('id, nickname'),
+      supabase.from('restaurant_visits').select(VISIT_SELECT).order('created_at', { ascending: false }).limit(FEED_LIMIT),
+      supabase.from('bingo_completions').select(COMPLETION_COLS).eq('retracted', false).order('completed_at', { ascending: false }).limit(FEED_LIMIT),
+      loadChallenges(),
+    ]);
+    const err = lb.error ?? st.error ?? pl.error ?? vs.error ?? sq.error;
+    if (err) { setError(err.message); throw new Error(err.message); }
+    setError(null);
+    setLeaders(lb.data as LeaderRow[]);
+    setStandings(st.data as Standing[]);
+    setNames(new Map((pl.data as { id: string; nickname: string }[]).map((p) => [p.id, p.nickname])));
+    setVisits(vs.data as unknown as VisitRow[]);
+    setSquares(sq.data as Completion[]);
+    setChallenges(ch);
+  }, []);
+  const status = useLiveRefresh(load, admin ? 'adminfeed' : 'feed', FEED_TABLES);
+
+  const deny = async (table: string, id: string, next: boolean) => {
+    setPending((p) => new Set(p).add(id));
+    setError(await setExcluded(table, id, next));
+    await load().catch(() => {});
+    setPending((p) => { const n = new Set(p); n.delete(id); return n; });
+  };
+
+  const boardById = useMemo(() => new Map(standings.map((s) => [s.board_id, s])), [standings]);
+  const entryById = useMemo(() => {
+    const m = new Map<string, { e: EntryRow; v: VisitRow }>();
+    for (const v of visits ?? []) for (const e of v.dumpling_entries) m.set(e.id, { e, v });
+    return m;
+  }, [visits]);
+  const nameOf = (id: string, fallback = '?') => names.get(id) ?? fallback;
+  // Dumpling rank: +1 per counted dumpling; scale = max(30, top player's total).
+  const totals = useMemo(() => new Map((leaders ?? []).map((r) => [r.player_id, r.total_dumplings])), [leaders]);
+  const rankMax = Math.max(30, ...totals.values());
+  const rankOf = (id: string): Rank => ({ value: totals.get(id) ?? 0, max: rankMax });
+
+  // ---- leaderboards
+  const dumplingRows: RankRow[] = (leaders ?? [])
+    .filter((r) => r.total_dumplings > 0)
+    .map((r) => {
+      const score = tab === 'total' ? r.total_dumplings : r.unique_dumplings;
+      return { key: r.player_id, name: r.nickname, score: String(score), sort: [-score], me: r.player_id === playerId, onClick: () => setPerson(r.player_id) };
+    })
+    .sort((a, b) => a.sort[0] - b.sort[0] || a.name.localeCompare(b.name));
+  const t = (s: string | null) => (s ? new Date(s).getTime() : 9e15);
+  const bingoRows: RankRow[] = standings
+    .filter((s) => !s.excluded && s.completed > 0)
+    .map((s) => ({
+      key: s.board_id, name: s.nickname, me: s.player_id === playerId, onClick: () => setViewing(s),
+      score: s.blackout_at ? '⬛ blackout' : `${s.bingos} bingo${s.bingos === 1 ? '' : 's'} · ${s.completed}/16`,
+      sort: [t(s.blackout_at), -s.bingos, t(s.first_bingo_at), -s.completed],
+    }))
+    .sort((a, b) => a.sort[0] - b.sort[0] || a.sort[1] - b.sort[1] || a.sort[2] - b.sort[2] || a.sort[3] - b.sort[3] || a.name.localeCompare(b.name));
+
+  // ---- merged feed
+  const ql = q.trim().toLowerCase();
+  const items: Item[] = [
+    ...(kind !== 'square' ? (visits ?? []).map((v): Item => ({ kind: 'visit', at: v.created_at, v })) : []),
+    ...(kind !== 'visit' ? squares.filter((c) => boardById.has(c.board_id)).map((c): Item => ({ kind: 'square', at: c.completed_at, c })) : []),
+  ]
+    .filter((it) => !person || (it.kind === 'visit' ? it.v.player_id : it.c.player_id) === person)
+    .filter((it) => {
+      if (!ql) return true;
+      if (it.kind === 'visit') {
+        const v = it.v;
+        return [nameOf(v.player_id, v.nickname), v.restaurant_name, v.location_text ?? '', ...v.dumpling_entries.map((e) => e.name)]
+          .some((s) => s.toLowerCase().includes(ql));
+      }
+      const b = boardById.get(it.c.board_id)!;
+      return [nameOf(it.c.player_id), challenges.get(b.numbers[it.c.position])?.text ?? ''].some((s) => s.toLowerCase().includes(ql));
+    })
+    .sort((a, b) => b.at.localeCompare(a.at));
+
+  return (
+    <>
+      {error && <div className="banner error-banner">Couldn't load: {error}</div>}
+
+      <div className="lb-grid">
+        <section className="card">
+          <div className="card-head"><h2>🥟 Dumplings</h2><LiveDot status={status} /></div>
+          <div className="seg">
+            <button type="button" className={tab === 'total' ? 'on' : ''} onClick={() => setTab('total')}>Most eaten</button>
+            <button type="button" className={tab === 'unique' ? 'on' : ''} onClick={() => setTab('unique')}>Most unique</button>
+          </div>
+          {leaders === null ? <p className="help">Loading…</p> : <RankList rows={dumplingRows} empty="No dumplings yet. Be the first!" />}
+        </section>
+        <section className="card">
+          <div className="card-head"><h2>🎯 Bingo</h2></div>
+          <RankList rows={bingoRows} empty="No bingo squares yet." />
+          {bingoRows.length > 0 && <p className="help">Tap a player to see their board.</p>}
+        </section>
+      </div>
+
+      <h2 className="section-title">{person ? `${nameOf(person)}'s feed` : 'Feed'}</h2>
+      {person && (
+        <section className="card person-card">
+          <div className="card-head">
+            <strong>🥟 Dumpling rank {rankOf(person).value}</strong>
+            <button type="button" className="link" onClick={() => setPerson(null)}>← everyone</button>
+          </div>
+          <div className="rankbar-big"><span style={{ width: `${Math.min(100, (rankOf(person).value / rankMax) * 100)}%` }} /></div>
+          <div className="help">+1 for every dumpling eaten (denied ones don't count). Full bar = {rankMax}: 30, or the leader's count if higher.</div>
+        </section>
+      )}
+      <div className="feed-filters">
+        <input type="search" placeholder="Search players, restaurants, dumplings, challenges" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="seg">
+          <button type="button" className={kind === 'all' ? 'on' : ''} onClick={() => setKind('all')}>All</button>
+          <button type="button" className={kind === 'visit' ? 'on' : ''} onClick={() => setKind('visit')}>🥟 Dumplings</button>
+          <button type="button" className={kind === 'square' ? 'on' : ''} onClick={() => setKind('square')}>🎯 Bingo</button>
+        </div>
+      </div>
+
+      {visits === null ? <p className="help">Loading…</p> : items.length === 0 ? <p className="help">Nothing here yet.</p> :
+        items.map((it) => it.kind === 'visit' ? (
+          <VisitPost key={`v-${it.v.id}`} v={it.v} name={nameOf(it.v.player_id, it.v.nickname)} rank={rankOf(it.v.player_id)} mine={it.v.player_id === playerId}
+            admin={admin} pending={pending} onDeny={deny} onEdit={() => setEditing(it.v)} onPerson={() => setPerson(it.v.player_id)} />
+        ) : (
+          <SquarePost key={`c-${it.c.id}`} c={it.c} name={nameOf(it.c.player_id)} rank={rankOf(it.c.player_id)} board={boardById.get(it.c.board_id)!}
+            challenges={challenges} linked={it.c.dumpling_entry_id ? entryById.get(it.c.dumpling_entry_id) : undefined}
+            mine={it.c.player_id === playerId} admin={admin} pending={pending} onDeny={deny} onPerson={() => setPerson(it.c.player_id)} />
+        ))}
+
+      {viewing && <BoardViewer standing={viewing} challenges={challenges} onClose={() => setViewing(null)} />}
+      {editing && playerId && (
+        <div className="sheet-backdrop" onClick={() => setEditing(null)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Edit entry">
+            <div className="card-head"><h2>✏️ Edit &amp; resubmit</h2><button type="button" className="link" onClick={() => setEditing(null)}>close</button></div>
+            <p className="help">Fix what the hosts flagged. Resubmitting counts it again (they can deny it again).</p>
+            <DumplingForm playerId={playerId} disabled={false} bingo={bingoOptions ?? []}
+              edit={toEditSeed(editing, myCompletions ?? [])}
+              onCancel={() => setEditing(null)}
+              onSubmitted={() => { setEditing(null); void load(); onEdited?.(); }} />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function toEditSeed(v: VisitRow, myCompletions: Completion[]): EditSeed {
+  const fromRow = (fields: typeof VISIT_FIELDS, row: Record<string, unknown>, extras: Record<string, unknown>): FormValues => {
+    const out: FormValues = {};
+    for (const f of fields) {
+      const raw = f.storage === 'column' ? row[f.key] : extras?.[f.key];
+      out[f.key] = f.type === 'rating' ? (typeof raw === 'number' ? raw : null)
+        : f.type === 'photo' ? ((raw as string) ?? null)
+          : raw === null || raw === undefined ? '' : String(raw);
+    }
+    return out;
+  };
+  return {
+    visitId: v.id,
+    visit: fromRow(VISIT_FIELDS, v as unknown as Record<string, unknown>, v.extras ?? {}),
+    coords: v.lat !== null && v.lng !== null ? { lat: v.lat, lng: v.lng } : null,
+    dumplings: v.dumpling_entries.filter((e) => !e.replaced).map((e) => ({
+      values: fromRow(DUMPLING_FIELDS, e as unknown as Record<string, unknown>, e.extras ?? {}),
+      bingoPosition: myCompletions.find((c) => c.dumpling_entry_id === e.id)?.position ?? null,
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------
+// Posts
+// ---------------------------------------------------------------------
+function Avatar({ name }: { name: string }) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return <div className="avatar" style={{ background: `hsl(${h} 70% 85%)`, color: `hsl(${h} 50% 30%)` }}>{[...name][0]?.toUpperCase() ?? '?'}</div>;
+}
+
+interface Rank { value: number; max: number }
+
+/** Player's dumpling rank: one step per counted dumpling, out of max(30, top player). */
+function RankBar({ value, max }: Rank) {
+  return (
+    <span className="rankbar" title={`Dumpling rank ${value} of ${max}`}>
+      <span className="rankbar-track"><span className="rankbar-fill" style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></span>
+      <span className="rankbar-num">🥟{value}</span>
+    </span>
+  );
+}
+
+function DenyBtn({ denied, busy, onClick }: { denied: boolean; busy: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={`toggle ${denied ? 'off' : 'on'}`} disabled={busy} onClick={onClick}>
+      {busy ? '…' : denied ? '↩ Undo deny' : '✗ Deny'}
+    </button>
+  );
+}
+
+function Ratings({ e }: { e: EntryRow }) {
+  const parts = EXTRA_RATINGS.filter((f) => typeof e.extras?.[f.key] === 'number')
+    .map((f) => <span key={f.key} title={f.label} className="rate-chip">{f.emoji}{String(e.extras[f.key])}</span>);
+  return (
+    <div className="ratings">
+      <span className={`final ${e.final_rating === 5 ? 'gold' : ''}`} title={`Final rating ${e.final_rating}/5`}>
+        {e.final_rating === 5 ? '🌟 5/5' : `${FINAL_EMOJI.repeat(e.final_rating)}`}
+      </span>
+      {parts}
+    </div>
+  );
+}
+
+function VisitPost({ v, name, rank, mine, admin, pending, onDeny, onEdit, onPerson }: {
+  v: VisitRow; name: string; rank: Rank; mine: boolean; admin?: boolean; pending: Set<string>;
+  onDeny: (table: string, id: string, next: boolean) => void; onEdit: () => void; onPerson: () => void;
+}) {
+  const entries = v.dumpling_entries.filter((e) => !e.replaced);
+  const counted = v.excluded ? [] : entries.filter((e) => !e.excluded);
+  const total = counted.reduce((s, e) => s + e.count, 0);
+  const anyDenied = v.excluded || entries.some((e) => e.excluded);
+  const vPhoto = photoUrl(v.photo_path);
+  return (
+    <article className={`post ${v.excluded ? 'denied' : ''}`}>
+      <button type="button" className="avatar-btn" onClick={onPerson}><Avatar name={name} /></button>
+      <div className="post-body">
+        <div className="post-head">
+          <button type="button" className="name-btn" onClick={onPerson}>{name}</button> <RankBar {...rank} /> <span className="help">· {timeAgo(v.created_at)}{v.edited_at ? ' · edited' : ''}</span>
+          {admin && <DenyBtn denied={v.excluded} busy={pending.has(v.id)} onClick={() => onDeny('restaurant_visits', v.id, !v.excluded)} />}
+        </div>
+        <div className="post-text">
+          ate <strong>{v.excluded ? entries.reduce((s, e) => s + e.count, 0) : total}</strong> dumpling{total === 1 ? '' : 's'} at <strong>{v.restaurant_name}</strong>
+          {v.location_text && <span className="help"> · {v.location_text}</span>}
+        </div>
+        {v.excluded && <div className="denied-tag">✗ Denied by the hosts</div>}
+        {v.notes && <p className="post-note">{v.notes}</p>}
+        {vPhoto && <a href={vPhoto} target="_blank" rel="noreferrer"><img className="feed-photo" src={vPhoto} alt="" loading="lazy" /></a>}
+        <ul className="feed-entries">
+          {entries.map((e) => {
+            const p = photoUrl(e.photo_path);
+            return (
+              <li key={e.id} className={e.excluded ? 'denied' : ''}>
+                {p ? <a href={p} target="_blank" rel="noreferrer"><img src={p} alt="" loading="lazy" /></a> : <div className="no-photo">🥟</div>}
+                <div className="grow">
+                  <div className="strike"><strong>{e.name}</strong> × {e.count}</div>
+                  <Ratings e={e} />
+                  {e.notes && <div className="help">{e.notes}</div>}
+                  {e.excluded && !v.excluded && <div className="denied-tag">✗ Denied</div>}
+                </div>
+                {admin && !v.excluded && <DenyBtn denied={e.excluded} busy={pending.has(e.id)} onClick={() => onDeny('dumpling_entries', e.id, !e.excluded)} />}
+              </li>
+            );
+          })}
+        </ul>
+        {mine && anyDenied && <button type="button" className="secondary" onClick={onEdit}>✏️ Edit &amp; resubmit</button>}
+      </div>
+    </article>
+  );
+}
+
+function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pending, onDeny, onPerson }: {
+  c: Completion; name: string; rank: Rank; board: Standing; challenges: Map<number, Challenge>;
+  linked?: { e: EntryRow; v: VisitRow }; mine: boolean; admin?: boolean; pending: Set<string>;
+  onDeny: (table: string, id: string, next: boolean) => void; onPerson: () => void;
+}) {
+  const n = board.numbers[c.position];
+  const linkedDenied = !!linked && (linked.e.excluded || linked.e.replaced || linked.v.excluded);
+  const denied = c.excluded || board.excluded || linkedDenied;
+  const p = photoUrl(c.photo_path);
+  return (
+    <article className={`post square ${denied ? 'denied' : ''}`}>
+      <button type="button" className="avatar-btn" onClick={onPerson}><Avatar name={name} /></button>
+      <div className="post-body">
+        <div className="post-head">
+          <button type="button" className="name-btn" onClick={onPerson}>{name}</button> <RankBar {...rank} /> <span className="help">· {timeAgo(c.completed_at)}</span>
+          {admin && <DenyBtn denied={c.excluded} busy={pending.has(c.id)} onClick={() => onDeny('bingo_completions', c.id, !c.excluded)} />}
+        </div>
+        <div className="post-text strike">🎯 completed bingo <strong>#{n}</strong>: {challenges.get(n)?.text}</div>
+        {linked && <div className="help">with 🥟 {linked.e.name} at {linked.v.restaurant_name}</div>}
+        {denied && (
+          <div className="denied-tag">
+            ✗ Denied{board.excluded ? ' (whole board)' : linkedDenied && !c.excluded ? ' (its dumpling entry was denied)' : ''}
+            {mine && !board.excluded && <> · <a href="#bingo">resubmit on your board</a></>}
+          </div>
+        )}
+        {c.note && <p className="post-note">{c.note}</p>}
+        <PinLine c={c} />
+        {p && <a href={p} target="_blank" rel="noreferrer"><img className="feed-photo" src={p} alt="" loading="lazy" /></a>}
+      </div>
+    </article>
+  );
+}

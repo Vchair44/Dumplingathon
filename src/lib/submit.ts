@@ -1,42 +1,49 @@
 import { DUMPLING_FIELDS, VISIT_FIELDS } from '../config/fields';
 import { debugLog } from './debug';
 import { toPayload, type FormValues } from './formModel';
+import { getSession, handleAuthError } from './session';
 import { supabase } from './supabase';
 
-export interface SubmitInput {
-  playerId: string;
-  nickname: string;
-  clientSubmissionId: string; // reuse on retry → no duplicate (schema invariant I4)
+export interface DumplingValues { values: FormValues; bingoPosition: number | null }
+
+export interface VisitInput {
   visit: FormValues;
   coords: { lat: number; lng: number } | null;
-  dumplings: FormValues[];
+  dumplings: DumplingValues[];
 }
 
-/** Calls the single write path (submit_visit RPC). Returns the visit id. */
-export async function submitVisit(input: SubmitInput): Promise<string> {
-  if (!supabase) throw new Error('Supabase not configured');
-
-  const args = {
-    p_player_id: input.playerId,
-    p_nickname: input.nickname.trim(),
-    p_client_submission_id: input.clientSubmissionId,
+function payload(input: VisitInput) {
+  return {
     p_visit: { ...toPayload(VISIT_FIELDS, input.visit), ...(input.coords ?? {}) },
-    p_dumplings: input.dumplings.map((d) => toPayload(DUMPLING_FIELDS, d)),
+    p_dumplings: input.dumplings.map((d) => ({
+      ...toPayload(DUMPLING_FIELDS, d.values),
+      ...(d.bingoPosition !== null ? { bingo_position: d.bingoPosition } : {}),
+    })),
   };
+}
 
-  debugLog('rpc.submit_visit.request', args);
-  const started = performance.now();
-  const { data, error } = await supabase.rpc('submit_visit', args);
-  const ms = Math.round(performance.now() - started);
-
+async function call(fn: 'submit_visit' | 'edit_visit', args: Record<string, unknown>): Promise<string> {
+  const s = getSession();
+  if (!supabase) throw new Error('Supabase not configured');
+  if (!s) throw new Error('Sign in first.');
+  debugLog(`rpc.${fn}.request`, args);
+  const t0 = performance.now();
+  const { data, error } = await supabase.rpc(fn, { p_token: s.token, ...args });
+  const ms = Math.round(performance.now() - t0);
   if (error) {
-    debugLog('rpc.submit_visit.error', { ms, ...error });
+    debugLog(`rpc.${fn}.error`, { ms, ...error });
+    handleAuthError(error.message);
     throw new Error(error.message);
   }
-  if (typeof data !== 'string') {
-    debugLog('rpc.submit_visit.bad_response', { ms, data });
-    throw new Error('Unexpected response from server');
-  }
-  debugLog('rpc.submit_visit.ok', { ms, visitId: data });
+  if (typeof data !== 'string') throw new Error('Unexpected response from server');
+  debugLog(`rpc.${fn}.ok`, { ms, visitId: data });
   return data;
 }
+
+/** New visit. Reuse clientSubmissionId on retry → no duplicate (I4). */
+export const submitVisit = (input: VisitInput, clientSubmissionId: string) =>
+  call('submit_visit', { p_client_submission_id: clientSubmissionId, ...payload(input) });
+
+/** Edit + resubmit a denied visit (R1). */
+export const editVisit = (visitId: string, input: VisitInput) =>
+  call('edit_visit', { p_visit_id: visitId, ...payload(input) });

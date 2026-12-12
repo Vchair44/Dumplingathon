@@ -16,6 +16,7 @@ export interface AppSettings {
   frozen: boolean;
   flip_at: string | null;
   updated_at: string;
+  admin_enrollment_open?: boolean;
 }
 
 export interface AppState {
@@ -47,7 +48,7 @@ export function useAppState(): AppState {
     setOffset(off);
     setSettings({
       home_blurb: d.home_blurb, dumpling_rules: d.dumpling_rules ?? [],
-      frozen: d.frozen, flip_at: d.flip_at, updated_at: d.updated_at,
+      frozen: d.frozen, flip_at: d.flip_at, updated_at: d.updated_at, admin_enrollment_open: d.admin_enrollment_open,
     });
     debugLog('app_state', { live: d.live, frozen: d.frozen, flip_at: d.flip_at, clockOffsetMs: Math.round(off) });
   }, []);
