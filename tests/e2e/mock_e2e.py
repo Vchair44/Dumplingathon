@@ -29,7 +29,7 @@ hdr = {'player': set(), 'admin': set()}
 PHASE = {'p': 'player'}
 DEV = {'approved': False}
 TESS = 'aaaaaaaa-1111-1111-1111-111111111111'
-S = {'frozen': True, 'flip_at': iso(NOW() + dt.timedelta(minutes=90)), 'home_blurb': 'Hi! Partiful: https://partiful.com/e/abc123', 'dumpling_rules': ['Rule A'], 'updated_at': iso(NOW())}
+S = {'frozen': False, 'open_at': iso(NOW() + dt.timedelta(minutes=90)), 'close_at': None, 'home_blurb': 'Hi! **Welcome** in\nPartiful: https://partiful.com/e/abc123\n\n<b>raw html</b> [bad](javascript:alert(1))', 'dumpling_rules': ['Rule *A*'], 'updated_at': iso(NOW())}
 CH = [{'number': n, 'text': f'Challenge text {n}', 'active': True, 'requires_dumpling': False} for n in range(1, 65)]
 players = [{'id': TESS, 'nickname': 'Tess'}] + [{'id': f'bbbbbbbb-0000-0000-0000-00000000000{i}', 'nickname': f'P{i}'} for i in range(1, 8)]
 LONG = {'id': 'cccccccc-0000-0000-0000-000000000001', 'nickname': 'Bartholomew the Magnificent Dumpling Destroyer'}
@@ -46,8 +46,8 @@ comps = []
 other_board = {'board_id': 'ob1', 'player_id': players[1]['id'], 'nickname': 'P1', 'numbers': list(range(20, 36)), 'excluded': False, 'completed': 5, 'bingos': 1, 'first_bingo_at': iso(NOW()), 'blackout_at': None, 'last_at': iso(NOW())}
 oc = [{'id': 'oc1', 'board_id': 'ob1', 'player_id': players[1]['id'], 'position': 2, 'photo_path': None, 'note': 'did it', 'retracted': False, 'excluded': False, 'completed_at': iso(NOW() - dt.timedelta(minutes=1)), 'dumpling_entry_id': None, 'lat': 37.1, 'lng': -122.1, 'location_text': '9 Pier St, SF'}]
 def live():
-    fl = S['flip_at'] and dt.datetime.fromisoformat(S['flip_at']) <= NOW()
-    return S['frozen'] if fl else not S['frozen']
+    t = lambda k: S[k] and dt.datetime.fromisoformat(S[k])
+    return not S['frozen'] and (not S['open_at'] or NOW() >= t('open_at')) and (not S['close_at'] or NOW() < t('close_at'))
 def standings():
     out = [other_board, {'board_id': 'lb1', 'player_id': LONG['id'], 'nickname': LONG['nickname'], 'numbers': list(range(40, 56)), 'excluded': False, 'completed': 3, 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': iso(NOW())}]
     if board: out.append({'board_id': board['id'], 'player_id': TESS, 'nickname': 'Tess', 'numbers': board['numbers'], 'excluded': False, 'completed': len(comps), 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': None})
@@ -119,8 +119,12 @@ async def main():
         await pg.route(re.compile(r'.*/realtime/.*'), lambda r: r.abort()); await pg.route(re.compile(r'.*nominatim.*'), lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'category': 'amenity', 'name': 'Dumpling House', 'address': {'house_number': '1', 'road': 'Market St', 'city': 'San Francisco'}})))
         await pg.goto('http://localhost:4173/'); await pg.wait_for_timeout(1200)
         print('1 frozen header:', await pg.locator('.header-count').inner_text(), '| title:', (await pg.title())[:30], '| chip:', await pg.locator('.account-chip').inner_text())
-        print('  blurb link:', await pg.locator('.blurb a').get_attribute('href'))
-        S['frozen'] = False; S['flip_at'] = None
+        print('  blurb link:', await pg.locator('.blurb a').first.get_attribute('href'), '| md bold:', await pg.locator('.blurb strong').inner_text(), '| line break kept:', await pg.locator('.blurb br').count() >= 1)
+        print('K1 raw html rendered as element:', await pg.locator('.blurb b').count(), '| javascript: link hrefs:', [h for h in await pg.locator('.blurb a').evaluate_all('es => es.map(e => e.getAttribute("href"))') if h and h.startswith('javascript')], '| rule md:', await pg.locator('.rules em').inner_text())
+        print('BR seal loaded:', await pg.locator('img.hero-seal').evaluate('i => i.complete && i.naturalWidth'), '| corners:', await pg.locator('.hero .corner').count(), '| corner mask:', 'corner.webp' in (await pg.locator('.hero .corner').first.evaluate('e => getComputedStyle(e).webkitMaskImage || getComputedStyle(e).maskImage')))
+        print('   status line:', await pg.locator('.status-line').inner_text(), '| icons:', await pg.locator('link[rel=apple-touch-icon]').count(), await pg.locator('meta[property="og:image"]').count())
+        await pg.screenshot(path='tests/e2e/shots/home_hero.png', full_page=True)
+        S['frozen'] = False; S['open_at'] = None
         await pg.goto('http://localhost:4173/#log'); await pg.wait_for_timeout(1800)
         print('2 log prompt:', await pg.locator('text=Pick a nickname to log dumplings').count())
         await pg.click('text=Choose nickname'); await pg.fill('#acc-nick', 'Tess'); await pg.fill('#acc-pin', '1234'); await pg.click('button:has-text("Play")'); await pg.wait_for_timeout(500)
@@ -226,6 +230,24 @@ async def main():
         DEV['approved'] = True; await pg.click('button:has-text("Check again")'); await pg.wait_for_timeout(1000)
         print('   after approval tabs:', await pg.locator('.seg-4 button').count())
         print('   devices card:', await pg.locator('.device-list li').count(), '| approve btns:', await pg.locator('.device-list button', has_text='Approve').count(), '| this device marked:', await pg.locator('text=(this device)').count())
+        print('W1 summary:', await pg.locator('.schedule-summary').inner_text())
+        await pg.click('button:has-text("Start & end time")'); await pg.wait_for_timeout(200)
+        d1 = (NOW() + dt.timedelta(days=1)).astimezone(); d2 = d1 + dt.timedelta(hours=3)
+        await pg.locator('input[type=datetime-local]').nth(0).fill(d1.strftime('%Y-%m-%dT%H:%M')); await pg.locator('input[type=datetime-local]').nth(1).fill(d2.strftime('%Y-%m-%dT%H:%M'))
+        print('   window preview:', (await pg.locator('.card:has(h2:has-text("Schedule")) .help').first.inner_text())[:60])
+        await pg.locator('input[type=datetime-local]').nth(1).fill((d1 - dt.timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M'))
+        print('   end before start ->', await pg.locator('.card:has(h2:has-text("Schedule")) .help').first.inner_text(), '| save disabled:', await pg.locator('button:has-text("Save schedule")').is_disabled())
+        await pg.locator('input[type=datetime-local]').nth(1).fill(d2.strftime('%Y-%m-%dT%H:%M'))
+        await pg.click('button:has-text("Save schedule")'); await pg.wait_for_timeout(500)
+        pw = [a for f, a in calls if f == 'PATCH app_settings'][-1]
+        print('   window patch:', pw['frozen'], pw['open_at'] is not None and pw['close_at'] is not None, '| 3h apart:', round((dt.datetime.fromisoformat(pw['close_at'].replace('Z', '+00:00')) - dt.datetime.fromisoformat(pw['open_at'].replace('Z', '+00:00'))).total_seconds() / 3600, 2))
+        await pg.click('button:has-text("Live now for")'); await pg.wait_for_timeout(200)
+        await pg.click('button:has-text("Go live for this long")'); await pg.wait_for_timeout(500)
+        pf = [a for f, a in calls if f == 'PATCH app_settings'][-1]
+        print('   live-for patch:', pf['frozen'], pf['open_at'], '| ~2h:', round((dt.datetime.fromisoformat(pf['close_at'].replace('Z', '+00:00')) - NOW()).total_seconds() / 3600, 1))
+        await pg.click('button:has-text("Freeze now")'); await pg.wait_for_timeout(500)
+        print('   freeze patch:', [a for f, a in calls if f == 'PATCH app_settings'][-1])
+        await pg.screenshot(path='tests/e2e/shots/admin_schedule.png', full_page=True)
         await pg.click('text=📰 Feed'); await pg.wait_for_timeout(1000)
         print('8 admin deny btns:', await pg.locator('text=✗ Deny').count(), '| undo btns:', await pg.locator('text=↩ Undo deny').count())
         await pg.locator('text=✗ Deny').first.click(); await pg.wait_for_timeout(500)

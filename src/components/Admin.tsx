@@ -6,8 +6,9 @@ import { ADMIN_DEVICE_KEY, supabase } from '../lib/supabase';
 import { Photo } from './Photo';
 import { Feed, LiveDot } from './Feed';
 import { clock, COMPLETION_COLS, loadChallenges, type Challenge, type Completion } from '../lib/bingo';
-import { computeLive, formatWhen, type AppSettings, type AppState } from '../lib/appState';
+import { formatWhen, type AppSettings, type AppState } from '../lib/appState';
 import { Countdown } from './Home';
+import { Md, MD_HINT } from './Md';
 
 // Shared host login: /admin asks only for the password and signs in as this
 // Supabase user. The password lives only in Supabase Auth, never in this code.
@@ -210,23 +211,47 @@ async function saveSettings(patch: Partial<AppSettings>): Promise<string | null>
 // ---------------------------------------------------------------------
 // Home: blurb + freeze switch with timer
 // ---------------------------------------------------------------------
+/** ISO → value for <input type="datetime-local"> in this device's time zone. */
+function toLocalInput(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+const fromLocalInput = (v: string): number | null => {
+  const t = v ? new Date(v).getTime() : NaN; // datetime-local is parsed as this device's local time
+  return Number.isFinite(t) ? t : null;
+};
+
+/** One line describing the saved schedule (S2'). */
+function scheduleSummary(s: AppSettings, now: number): string {
+  if (s.frozen) return 'Frozen until you change it.';
+  const open = s.open_at ? Date.parse(s.open_at) : null;
+  const close = s.close_at ? Date.parse(s.close_at) : null;
+  if (close !== null && now >= close) return `Window ended ${formatWhen(s.close_at!)}. Frozen until you change it.`;
+  if (open !== null && now < open) return `Opens ${formatWhen(s.open_at!)}, ${close !== null ? `closes ${formatWhen(s.close_at!)}` : 'stays open until you freeze it'}.`;
+  if (close !== null) return `Live until ${formatWhen(s.close_at!)}, then frozen.`;
+  return 'Live until you freeze it.';
+}
+
 function HomeAdmin({ app }: { app: AppState }) {
   const s = app.settings;
   const [blurb, setBlurb] = useState<string | null>(null); // null = not edited
-  const [mode, setMode] = useState<'countdown' | 'at'>('countdown');
-  const [dur, setDur] = useState({ d: '0', h: '0', m: '30' });
-  const [at, setAt] = useState('');
-  const [action, setAction] = useState<'live' | 'freeze' | null>(null);
+  const [mode, setMode] = useState<'for' | 'window'>('for');
+  const [dur, setDur] = useState({ d: '0', h: '2', m: '0' });
+  const [start, setStart] = useState<string | null>(null); // null = prefill from saved settings
+  const [end, setEnd] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   if (!s) return <p className="help">Loading…</p>;
   const live = app.live;
-  const timerAction = action ?? (live ? 'freeze' : 'live');
+  const now = app.serverNow();
 
   const run = async (patch: Partial<AppSettings>, okText: string) => {
     setBusy(true);
     setMsg(null);
+    debugLog('admin.schedule', patch);
     const err = await saveSettings(patch);
     await app.reload().catch(() => {});
     setMsg(err ? { ok: false, text: err } : { ok: true, text: okText });
@@ -234,76 +259,87 @@ function HomeAdmin({ app }: { app: AppState }) {
     return !err;
   };
 
-  const target = (): number | null => {
-    if (mode === 'countdown') {
-      const ms = ((+dur.d || 0) * 86400 + (+dur.h || 0) * 3600 + (+dur.m || 0) * 60) * 1000;
-      return ms > 0 ? app.serverNow() + ms : null;
-    }
-    const t = at ? new Date(at).getTime() : NaN; // datetime-local is parsed as this device's local time
-    return Number.isFinite(t) ? t : null;
-  };
-  const t = target();
-  const tValid = t !== null && t > app.serverNow() + 5000;
+  // "Live now for X"
+  const durMs = ((+dur.d || 0) * 86400 + (+dur.h || 0) * 3600 + (+dur.m || 0) * 60) * 1000;
+  const forEnd = durMs > 0 ? now + durMs : null;
 
-  const setTimer = () => {
-    if (!tValid || t === null) return;
-    // State BEFORE the flip is the opposite of what the timer does (S2).
-    void run({ frozen: timerAction === 'live', flip_at: new Date(t).toISOString() },
-      `Timer set: game will ${timerAction === 'live' ? 'go live' : 'freeze'} at ${formatWhen(new Date(t).toISOString())}.`);
-  };
+  // "Scheduled window": start required, end optional (blank = until frozen by hand)
+  const startV = start ?? toLocalInput(s.open_at);
+  const endV = end ?? toLocalInput(s.close_at);
+  const startT = fromLocalInput(startV);
+  const endT = fromLocalInput(endV);
+  const winError =
+    startT === null ? 'Pick a start time.'
+    : endV && endT === null ? 'That end time isn\'t valid.'
+    : endT !== null && endT <= startT ? 'The end must be after the start.'
+    : endT !== null && endT <= now + 5000 ? 'The end must be in the future.'
+    : null;
 
   return (
     <>
       <section className={`card status-card ${live ? 'is-live' : 'is-frozen'}`}>
         <h2>Game status</h2>
         <div className="status-line">{live ? '🟢 LIVE: players can submit and play bingo' : '❄️ FROZEN: players can only browse'}</div>
+        <p className="help schedule-summary">{scheduleSummary(s, now)}</p>
         <Countdown app={app} />
         <div className="row-btns">
-          <button type="button" className="primary" disabled={busy || live} onClick={() => void run({ frozen: false, flip_at: null }, 'The game is live.')}>
-            Go live now
+          <button type="button" className="primary" disabled={busy || (live && !s.open_at && !s.close_at)}
+            onClick={() => void run({ frozen: false, open_at: null, close_at: null }, 'The game is live until you freeze it.')}>
+            Live now
           </button>
-          <button type="button" className="secondary" disabled={busy || !live} onClick={() => void run({ frozen: true, flip_at: null }, 'The game is frozen.')}>
+          <button type="button" className="secondary" disabled={busy || (s.frozen && !s.open_at && !s.close_at)}
+            onClick={() => void run({ frozen: true, open_at: null, close_at: null }, 'The game is frozen until you change it.')}>
             Freeze now
           </button>
         </div>
-        {s.flip_at && computeLive(s, app.serverNow()) === live && Date.parse(s.flip_at) > app.serverNow() && (
-          <button type="button" className="link" disabled={busy} onClick={() => void run({ frozen: !live, flip_at: null }, 'Timer cancelled.')}>
-            Cancel timer
-          </button>
-        )}
+        <p className="help">Both clear any schedule.</p>
       </section>
 
       <section className="card">
-        <h2>⏱ Set a timer</h2>
-        <div className="field">
-          <span className="field-label">When the timer ends</span>
-          <div className="seg">
-            <button type="button" className={timerAction === 'live' ? 'on' : ''} onClick={() => setAction('live')}>Go live</button>
-            <button type="button" className={timerAction === 'freeze' ? 'on' : ''} onClick={() => setAction('freeze')}>Freeze</button>
-          </div>
-          {timerAction === 'live' && live && <div className="help">⚠ The game is live now. Setting this freezes it until the timer ends.</div>}
-          {timerAction === 'freeze' && !live && <div className="help">⚠ The game is frozen now. Setting this makes it live until the timer ends.</div>}
-        </div>
+        <h2>⏱ Schedule</h2>
         <div className="seg">
-          <button type="button" className={mode === 'countdown' ? 'on' : ''} onClick={() => setMode('countdown')}>Countdown</button>
-          <button type="button" className={mode === 'at' ? 'on' : ''} onClick={() => setMode('at')}>At date &amp; time</button>
+          <button type="button" className={mode === 'for' ? 'on' : ''} onClick={() => setMode('for')}>Live now for…</button>
+          <button type="button" className={mode === 'window' ? 'on' : ''} onClick={() => setMode('window')}>Start &amp; end time</button>
         </div>
-        {mode === 'countdown' ? (
-          <div className="dur">
-            {(['d', 'h', 'm'] as const).map((k) => (
-              <label key={k}>
-                <input type="number" inputMode="numeric" min={0} value={dur[k]} onChange={(e) => setDur({ ...dur, [k]: e.target.value })} />
-                <span>{k === 'd' ? 'days' : k === 'h' ? 'hours' : 'minutes'}</span>
-              </label>
-            ))}
-          </div>
+        {mode === 'for' ? (
+          <>
+            <div className="dur">
+              {(['d', 'h', 'm'] as const).map((k) => (
+                <label key={k}>
+                  <input type="number" inputMode="numeric" min={0} value={dur[k]} onChange={(e) => setDur({ ...dur, [k]: e.target.value })} />
+                  <span>{k === 'd' ? 'days' : k === 'h' ? 'hours' : 'minutes'}</span>
+                </label>
+              ))}
+            </div>
+            <p className="help">{forEnd ? `Live from now until ${formatWhen(new Date(forEnd).toISOString())}, then frozen.` : 'Enter a length.'}</p>
+            <button type="button" className="primary wide" disabled={busy || !forEnd}
+              onClick={() => forEnd && void run({ frozen: false, open_at: null, close_at: new Date(forEnd).toISOString() },
+                `Live until ${formatWhen(new Date(forEnd).toISOString())}.`)}>
+              Go live for this long
+            </button>
+          </>
         ) : (
-          <input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
+          <>
+            <label className="field">
+              <span className="field-label">Start</span>
+              <input type="datetime-local" value={startV} onChange={(e) => setStart(e.target.value)} />
+            </label>
+            <label className="field">
+              <span className="field-label">End <span className="opt">(optional: blank = stays open until you freeze it)</span></span>
+              <input type="datetime-local" value={endV} onChange={(e) => setEnd(e.target.value)} />
+            </label>
+            <p className="help">
+              {winError ?? `Frozen until ${formatWhen(new Date(startT!).toISOString())}, then live${endT !== null ? ` until ${formatWhen(new Date(endT).toISOString())}, then frozen` : ''}. A start in the past means live right away.`}
+            </p>
+            <button type="button" className="primary wide" disabled={busy || winError !== null}
+              onClick={() => startT !== null && void run(
+                { frozen: false, open_at: new Date(startT).toISOString(), close_at: endT !== null ? new Date(endT).toISOString() : null },
+                'Schedule saved.').then((ok) => { if (ok) { setStart(null); setEnd(null); } })}>
+              Save schedule
+            </button>
+          </>
         )}
-        <p className="help">{t !== null ? `Ends ${formatWhen(new Date(t).toISOString())}` : 'Pick a time.'}{t !== null && !tValid ? ' (must be in the future)' : ''}</p>
-        <button type="button" className="primary wide" disabled={busy || !tValid} onClick={setTimer}>
-          Set timer: {timerAction === 'live' ? 'go live' : 'freeze'}
-        </button>
+        <p className="help">Times are this device's time zone. The server's clock decides when it actually flips.</p>
       </section>
 
       <section className="card">
@@ -316,7 +352,8 @@ function HomeAdmin({ app }: { app: AppState }) {
           </button>
           {blurb !== null && <button type="button" className="link" onClick={() => setBlurb(null)}>discard changes</button>}
         </div>
-        <p className="help">Shown on everyone's Home tab, live. Line breaks are kept.</p>
+        <p className="help">Shown on everyone's Home tab, live. {MD_HINT}</p>
+        {blurb !== null && blurb.trim() && <><div className="field-label">Preview</div><div className="md-preview"><Md text={blurb} className="blurb" /></div></>}
       </section>
 
       {msg && <div className={`banner ${msg.ok ? 'ok-banner' : 'error-banner'}`}>{msg.text}</div>}
@@ -417,7 +454,7 @@ function RulesAdmin({ app }: { app: AppState }) {
   return (
     <section className="card">
       <h2>📜 Dumpling submission rules</h2>
-      <p className="help">Shown on the Home tab and at the top of the Log tab.</p>
+      <p className="help">Shown on the Home tab and at the top of the Log tab. Inline markdown works: **bold**, *italics*, [link text](https://…).</p>
       <ol className="rule-edit">
         {rules.map((r, i) => (
           <li key={i}>
@@ -496,7 +533,7 @@ function ChallengeEditor() {
       </div>
       <p className="help">
         {active} active {active < 16 && <strong className="error">(boards need at least 16!)</strong>}. New boards draw from
-        active challenges. Locked boards keep their numbers, but text edits show up on them live. Tick 🥟 for challenges that must be completed by logging a dumpling.
+        active challenges. Locked boards keep their numbers, but text edits show up on them live. Tick 🥟 for challenges that must be completed by logging a dumpling. Inline markdown works: **bold**, *italics*, [link text](https://…).
       </p>
       {open && rows && (
         <>
@@ -604,7 +641,7 @@ function BingoAdmin() {
                     <li key={c.id} className={c.excluded ? 'is-excluded' : ''}>
                       {c.photo_path ? <Photo path={c.photo_path} /> : <div className="no-photo">🎯</div>}
                       <div className="grow">
-                        <div><strong>#{n}</strong> {challenges.get(n)?.text}</div>
+                        <div><strong>#{n}</strong> <Md text={challenges.get(n)?.text ?? ''} inline /></div>
                         <div className="help">{clock(c.completed_at)}{c.note ? ` · ${c.note}` : ''}</div>
                       </div>
                       <ToggleBtn excluded={c.excluded} busy={pending.has(c.id)} onClick={() => void toggle('bingo_completions', c.id, !c.excluded)} />

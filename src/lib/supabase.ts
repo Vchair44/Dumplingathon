@@ -49,6 +49,11 @@ export const supabaseHost: string | null = url ? new URL(url).host : null;
 
 export const PHOTO_BUCKET = 'photos';
 
+// E1: non-production deployments (the test site) set VITE_SITE_LABEL, e.g. "TEST".
+// The page then shows a banner and prefixes the tab title, so nobody mistakes it for the real game.
+// Production leaves it unset. It's baked in at build time like the other VITE_ vars.
+export const SITE_LABEL: string | null = (import.meta.env.VITE_SITE_LABEL as string | undefined)?.trim() || null;
+
 export function photoUrl(path: string | null | undefined): string | null {
   if (!path || !supabase) return null;
   return supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;

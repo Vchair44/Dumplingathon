@@ -9,6 +9,7 @@ import { VISIT_SELECT, type EntryRow, type LeaderRow, type VisitRow } from '../l
 import { BoardViewer, PinLine } from './Bingo';
 import { DumplingForm, type EditSeed } from './DumplingForm';
 import { Photo } from './Photo';
+import { Md } from './Md';
 
 const FEED_LIMIT = 60;
 const FEED_TABLES = ['restaurant_visits', 'dumpling_entries', 'bingo_completions', 'bingo_boards', 'bingo_challenges', 'players'];
@@ -435,7 +436,7 @@ function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pen
           <button type="button" className="name-btn" onClick={onPerson}>{name}</button> <RankBar {...rank} /> <span className="help">· {timeAgo(c.completed_at)}</span>
           {admin && <DenyBtn denied={c.excluded} busy={pending.has(c.id)} onClick={() => onDeny('bingo_completions', c.id, !c.excluded)} />}
         </div>
-        <div className="post-text strike">🎯 completed bingo <strong>#{n}</strong>: {challenges.get(n)?.text}</div>
+        <div className="post-text strike">🎯 completed bingo <strong>#{n}</strong>: <Md text={challenges.get(n)?.text ?? ''} inline /></div>
         {linked && <div className="help">with 🥟 {linked.e.name} at {linked.v.restaurant_name}</div>}
         {denied && (
           <div className="denied-tag">

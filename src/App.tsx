@@ -11,7 +11,7 @@ import { bingoOptions, useMyBingo } from './lib/bingo';
 import { debugEnabled, debugLog } from './lib/debug';
 import { useRoute } from './lib/router';
 import { useSession } from './lib/session';
-import { configError } from './lib/supabase';
+import { configError, SITE_LABEL } from './lib/supabase';
 import { useSiteTotal } from './lib/totals';
 
 export default function App() {
@@ -32,6 +32,7 @@ export default function App() {
           <h1>🥟 Admin</h1>
           <a href="/" className="link">← back to site</a>
         </header>
+        {SITE_LABEL && <div className="site-label">🧪 {SITE_LABEL} SITE: separate test database, not the real game</div>}
         {configError && <div className="banner error-banner">{configError}</div>}
         <Admin app={app} />
         {debugEnabled && <DebugPanel playerId={session?.playerId ?? null} nickname={session?.nickname ?? ''} />}
@@ -41,6 +42,7 @@ export default function App() {
 
   return (
     <main>
+      {SITE_LABEL && <div className="site-label">🧪 {SITE_LABEL} SITE: separate test database, not the real game</div>}
       <header className="top">
         <div className="top-row">
           <AccountChip onOpen={() => setAccountOpen(true)} />

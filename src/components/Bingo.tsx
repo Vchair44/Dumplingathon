@@ -12,6 +12,7 @@ import { supabase } from '../lib/supabase';
 import { Photo } from './Photo';
 import { FrozenNotice } from './Home';
 import { PhotoInput } from './PhotoInput';
+import { Md } from './Md';
 
 // ---------------------------------------------------------------------
 // Grid (shared: my board, other players' boards)
@@ -38,7 +39,7 @@ export function BingoGrid({ numbers, completions, challenges, onTap, hidden }: {
             className={`sq ${state} ${inLine.has(pos) ? 'line' : ''} ${hidden ? 'hidden-text' : ''}`}
             onClick={() => onTap?.(pos)}>
             <span className="sq-num">#{n}{!hidden && ch?.requires_dumpling ? ' 🥟' : ''}</span>
-            {!hidden && <span className="sq-text">{ch?.text ?? '…'}</span>}
+            {!hidden && <span className="sq-text"><Md text={ch?.text ?? '…'} inline /></span>}
             {state === 'done' && <span className="sq-mark">{c?.photo_path ? '📷' : '✓'}</span>}
             {state === 'rejected' && <span className="sq-mark">✗</span>}
           </button>
@@ -249,7 +250,7 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
           <span className="help">Challenge #{challenge.number} · row {Math.floor(position / 4) + 1}, col {(position % 4) + 1}</span>
           <button type="button" className="link" onClick={onClose}>close</button>
         </div>
-        <p className="challenge-text">{challenge.text}</p>
+        <Md text={challenge.text} className="challenge-text" />
 
         {denied && <div className="banner error-banner">✗ The hosts denied this one. {challenge.requires_dumpling ? 'Fix the dumpling entry from the Feed, or log a new dumpling for it.' : 'You can resubmit it below.'}</div>}
 
@@ -316,7 +317,7 @@ export function BoardViewer({ standing, challenges, onClose }: { standing: Stand
                 <li key={c.id}>
                   {c.photo_path ? <Photo path={c.photo_path} /> : <div className="no-photo">🎯</div>}
                   <div>
-                    <div><strong>#{n}</strong> {challenges.get(n)?.text}</div>
+                    <div><strong>#{n}</strong> <Md text={challenges.get(n)?.text ?? ''} inline /></div>
                     <div className="help">{clock(c.completed_at)}{c.note ? ` · ${c.note}` : ''}</div>
                     <PinLine c={c} />
                   </div>

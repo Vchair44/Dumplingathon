@@ -22,17 +22,20 @@ Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; m
 ## Layout
 ```
 supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
-supabase/migrations/002..007     applied in order on prod (see "Deployed state")
+supabase/migrations/002..008     applied in order on prod (see "Deployed state")
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
-src/components/                  Account, Admin, Bingo, DumplingForm, Feed, FieldInput, Home, Photo, PhotoInput, DebugPanel
+src/components/                  Account, Admin, Bingo, DumplingForm, Feed, FieldInput, Framed (passport corners),
+                                 Home, Md (markdown), Photo, PhotoInput, DebugPanel
 src/lib/                         appState (freeze), bingo, geo, live (realtime), photos, session (PIN auth),
                                  submit, supabase (client + admin device key), totals, types, router, formModel, debug
+scripts/test-db-sql.sh           SQL bundle that sets up/RESETS the TEST Supabase project (guarded vs prod)
+public/                          favicons (Noto 🥟), ida-seal.webp, corner.webp (alpha mask), og.png
 tests/db/run.sh                  throwaway Postgres w/ Supabase stubs → all migrations twice → invariant tests
 tests/e2e/run.sh                 Playwright vs a fake backend: every flow + RPC-signature + header checks
 UPDATE_*.md, ADMIN.md, BINGO.md, STAGES_2-4.md   per-release notes the user followed (setup + checks)
 ```
-Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Feed" tab) · `/admin` (real path).
+Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab: boards + feed) · `/admin` (real path).
 
 ## Core model and invariants (enforced in Postgres, not just UI)
 - **Never delete game rows.** Hosts flip `excluded` (shown to users as "Denied"). Leaderboards and views count
@@ -47,8 +50,8 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Feed" tab) · `/
 - **Single write paths are SECURITY DEFINER RPCs**: `submit_visit`, `edit_visit`, `bingo_lock_board`,
   `bingo_mark`, `bingo_unmark`, `player_enter/rename/sign_out`, `admin_set_pin`, `admin_rename_player`,
   `admin_register_device`. Clients can't write tables directly (except admins: `excluded` and settings columns).
-- **Freeze switch** (`app_settings.frozen` + `flip_at`): live = (flip_at passed) ? frozen : !frozen, on the
-  server clock. Triggers block all player inserts/updates while frozen; admins are exempt. Reads are never blocked.
+- **Game window** (migration 008, `app_settings.frozen/open_at/close_at`): live = !frozen && (open_at null or
+  passed) && (close_at null or not reached), on the server clock (`game_is_live()`). `flip_at` is legacy/unused. Triggers block all player inserts/updates while frozen; admins are exempt. Reads are never blocked.
 - **Admin = admin user AND approved device.** `/admin` creates a random device key (localStorage) sent as the
   `x-admin-device` header; `is_admin()` checks its SHA-256 in `admin_devices`. While
   `app_settings.admin_enrollment_open` is true, new devices auto-approve; once locked they're pending until an
@@ -62,6 +65,10 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Feed" tab) · `/
   Submit waits for uploads; the DB verifies that the photo exists and belongs to the player.
   Each upload also stores a best-effort thumbnail `<uuid>_t.jpg` (≤640px, ~30–60 KB); rows never reference it
   (photo_path CHECK rejects `_t`). Display photos only via `<Photo>` (thumb, falls back to full; tap = full).
+- **Markdown** (`<Md>`) for host-edited text only (home blurb, rules, challenges); no raw HTML; inline-only in
+  tight spots. Player notes stay plain text.
+- **Test site:** test.dumplingathon.com = branch `test` + a second Supabase project, `VITE_SITE_LABEL=TEST`
+  (purple banner). Run migrations on the test project first.
 - **Realtime:** components refetch on any change ("refetch, don't patch"); 30 s polling only while realtime is down.
 - Idempotent submits via `client_submission_id`.
 
@@ -70,7 +77,9 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Feed" tab) · `/
 - **v6 (this repo state: migration 006 = site total, bingo pins, admin device allowlist) was delivered but may
   not be applied/pushed yet.** 006 drops the old `bingo_mark(uuid,int,text,text)`, so the migration and the
   code push must happen together. Ask: "Did you run 006 and push v6?" before making changes that build on it.
-- Migration 007 (photo thumbnails) is delivered with its code; order vs. push doesn't matter. Ask whether it ran.
+- 007 (photo thumbnails) + leaderboard tab were pushed 12/11; ask whether 007 ran.
+- 008 (game window) + markdown + branding + test-site support: delivered in UPDATE_window_markdown_brand.md;
+  008 and the push must go together. Ask whether 008 ran and whether the test site exists yet.
 - Device enrollment: the user plans to enroll 6 devices (theirs, Winni's, and the brother's laptop and phone), then lock.
 - Test data was cleaned of swear words by the user.
 

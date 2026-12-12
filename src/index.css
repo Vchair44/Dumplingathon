@@ -6,6 +6,8 @@
   --accent: #c2410c;
   --accent-soft: #fde4d4;
   --border: #eadfd3;
+  --frame: #c8961e;      /* passport lattice corners (Framed.tsx): change freely */
+  --seal-ink: #0e3c6b;   /* passport navy, used for the alliance caption */
   --error: #b91c1c;
   --ok: #15803d;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -148,7 +150,19 @@ ul.plain li { padding: 4px 0; }
 .countdown-time { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 1.6rem; }
 .countdown.big .countdown-time { font-size: 2.4rem; }
 .frozen-card { border-color: #93c5fd; background: #eff6ff; }
-.blurb { white-space: pre-wrap; line-height: 1.5; }
+.blurb { line-height: 1.5; }
+/* Markdown (Md.tsx): host-edited text */
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 0.7em; }
+.md h1, .md h2, .md h3 { margin: 0.9em 0 0.4em; line-height: 1.25; }
+.md h1 { font-size: 1.35rem; } .md h2 { font-size: 1.2rem; } .md h3 { font-size: 1.05rem; }
+.md ul, .md ol { margin: 0 0 0.7em; padding-left: 1.3em; }
+.md li { margin: 0.15em 0; }
+.md blockquote { margin: 0 0 0.7em; padding-left: 0.8em; border-left: 3px solid var(--border); color: var(--muted, inherit); }
+.md code { background: var(--accent-soft); padding: 0 4px; border-radius: 4px; font-size: 0.92em; }
+.md-inline a, .md a { color: var(--accent); }
+.md-preview { border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; margin-top: 4px; }
 .rules { margin: 0; padding-left: 22px; line-height: 1.5; }
 .rules li { margin-bottom: 4px; }
 .rules-card summary { cursor: pointer; }
@@ -261,3 +275,24 @@ select { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border
 .lb-sub { grid-column: 2 / -1; color: var(--muted); font-size: 0.75rem; }
 .feed-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 14px; }
 .feed-title .section-title { margin-top: 6px; }
+
+/* ---- Passport lattice corners (Framed.tsx) ---- */
+.framed { position: relative; padding: 22px 26px; }
+.framed .corner {
+  position: absolute; width: 46px; height: 46px; pointer-events: none;
+  background: var(--frame);
+  -webkit-mask: url(/corner.webp) center / contain no-repeat; mask: url(/corner.webp) center / contain no-repeat;
+}
+.framed .corner.tl { top: 6px; left: 6px; }
+.framed .corner.tr { top: 6px; right: 6px; transform: scaleX(-1); }
+.framed .corner.bl { bottom: 6px; left: 6px; transform: scaleY(-1); }
+.framed .corner.br { bottom: 6px; right: 6px; transform: scale(-1, -1); }
+
+/* ---- Home hero: Intraplanetary Dumpling Alliance seal ---- */
+.hero { text-align: center; }
+.hero-seal { width: min(62vw, 230px); height: auto; aspect-ratio: 1; display: block; margin: 4px auto 10px; filter: drop-shadow(0 3px 8px rgba(14, 60, 107, 0.25)); }
+.hero-caption { font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: 700; color: var(--seal-ink); font-size: 1.15rem; line-height: 1.25; margin: 0; }
+.hero-sub { margin: 4px 0 0; color: var(--muted); font-size: 0.85rem; }
+
+/* E1: test-site banner (only when VITE_SITE_LABEL is set) */
+.site-label { position: sticky; top: 0; z-index: 50; background: repeating-linear-gradient(45deg, #7c3aed, #7c3aed 12px, #6d28d9 12px, #6d28d9 24px); color: #fff; font-weight: 800; text-align: center; padding: 6px 10px; font-size: 0.85rem; border-radius: 0 0 10px 10px; margin: 0 0 8px; }
