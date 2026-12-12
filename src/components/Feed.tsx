@@ -222,7 +222,9 @@ export function Feed({ playerId, admin, onEdited }: {
       short: s.blackout_at ? '⬛ 16/16' : s.bingos > 0 ? `${s.bingos} bingo${s.bingos === 1 ? '' : 's'}` : `${s.completed}/16`,
       cells: [s.blackout_at ? '⬛' : String(s.bingos), `${s.completed}/16`],
       sub: `1st bingo ${shortTime(s.first_bingo_at)} · blackout ${shortTime(s.blackout_at)}`,
-      sort: [t(s.blackout_at), -s.bingos, t(s.first_bingo_at), -s.completed],
+      // Ranking (B-R1): earliest blackout first; then most bingos; then MOST SQUARES; then earliest first bingo.
+      // Rows equal on all four share a rank (same medal).
+      sort: [t(s.blackout_at), -s.bingos, -s.completed, t(s.first_bingo_at)],
     }))
     .sort((a, b) => a.sort[0] - b.sort[0] || a.sort[1] - b.sort[1] || a.sort[2] - b.sort[2] || a.sort[3] - b.sort[3] || a.name.localeCompare(b.name));
 

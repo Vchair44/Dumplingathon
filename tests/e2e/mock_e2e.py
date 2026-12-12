@@ -62,8 +62,10 @@ oc = [{'id': 'oc1', 'board_id': 'ob1', 'player_id': players[1]['id'], 'position'
 def live():
     t = lambda k: S[k] and dt.datetime.fromisoformat(S[k])
     return not S['frozen'] and (not S['open_at'] or NOW() >= t('open_at')) and (not S['close_at'] or NOW() < t('close_at'))
+STANDINGS_EXTRA = []  # extra boards for the bingo ranking (BR1) check
 def standings():
     out = [other_board, {'board_id': 'lb1', 'player_id': LONG['id'], 'nickname': LONG['nickname'], 'numbers': list(range(40, 56)), 'excluded': False, 'completed': 3, 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': iso(NOW())}]
+    out += STANDINGS_EXTRA
     if board: out.append({'board_id': board['id'], 'player_id': TESS, 'nickname': 'Tess', 'numbers': board['numbers'], 'excluded': False, 'completed': len(comps), 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': None})
     return out
 async def rest(route):
@@ -352,6 +354,15 @@ async def main():
         print('  expand bingo (one at a time): open:', await pg.locator('.lb-card.open').count(), await pg.locator('.lb-card.open').get_attribute('data-board'),
               '| rows:', await pg.locator('.lb-card.open .lb-rows li').count(), '| sub:', await pg.locator('.lb-card.open .lb-sub').first.inner_text())
         await pg.screenshot(path='tests/e2e/shots/lb_expanded_bingo.png')
+        # BR1 same bingos -> more squares ranks higher; earlier first bingo only breaks a squares tie; full ties share a medal.
+        #   expect: P4 (2 bingos) | P2 (1 bingo, 9 sq, later 1st bingo) | P1 & P3 tied (1 bingo, 5 sq, same time) | then 0-bingo boards
+        sb = lambda pl, bid, bingos, done, first: {'board_id': bid, 'player_id': pl['id'], 'nickname': pl['nickname'], 'numbers': list(range(1, 17)), 'excluded': False,
+                                                    'completed': done, 'bingos': bingos, 'first_bingo_at': first, 'blackout_at': None, 'last_at': iso(NOW())}
+        STANDINGS_EXTRA[:] = [sb(players[2], 'xb2', 1, 9, iso(NOW() + dt.timedelta(hours=1))), sb(players[3], 'xb3', 1, 5, other_board['first_bingo_at']), sb(players[4], 'xb4', 2, 6, iso(NOW()))]
+        await pg.reload(); await pg.wait_for_timeout(900); await bc.click(); await pg.wait_for_timeout(300)
+        print('BR1 bingo order:', [' '.join(x.split()) for x in await pg.locator('.lb-card.open .lb-rows li').all_inner_texts()])
+        await pg.screenshot(path='tests/e2e/shots/lb_bingo_ties.png')
+        STANDINGS_EXTRA.clear(); await pg.reload(); await pg.wait_for_timeout(900); await bc.click(); await pg.wait_for_timeout(300)
         await pg.click('.lb-card.open button:has-text("less")'); await pg.wait_for_timeout(200)
         print('  collapse: open:', await pg.locator('.lb-card.open').count(), '| rows:', await dc.locator('li').count(), await bc.locator('li').count())
         await dc.click(); await pg.wait_for_timeout(200)
