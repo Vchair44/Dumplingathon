@@ -3,7 +3,7 @@
   --on-bg: #fdf3e7;       /* text drawn directly on the background */
   --on-bg-muted: #e9c9bd; /* secondary text on the background */
   --on-bg-link: #f6c96b;  /* links on the background (gold, matches --frame) */
-  --card: #ffffff;
+  --card: #fbf5ec;       /* panels: warm off-white */
   --ink: #2b2118;
   --muted: #8a7a6a;
   --accent: #c2410c;
@@ -212,7 +212,7 @@ select { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border
 .feed-filters { display: grid; gap: 8px; margin-bottom: 12px; }
 
 .post { display: flex; gap: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin-bottom: 10px; }
-.post.square { background: #fcfaff; }
+.post.square { background: #f7f0ef; }
 .avatar { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; flex-shrink: 0; }
 .post-body { flex: 1; min-width: 0; }
 .post-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -232,10 +232,10 @@ select { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border
 
 /* ---- total banner / rank bar / devices ---- */
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 10px; }
-.title-row h1 { margin: 0 !important; font-size: 1.2rem; line-height: 1.2; }
+header.top .title-row h1 { margin: 0 !important; font-size: 1.2rem; line-height: 1.2; white-space: normal; min-width: 0; }
 .total-banner { flex-shrink: 0; display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; background: var(--accent); color: #fff; font-weight: 800; padding: 4px 12px 5px; border-radius: 14px; font-variant-numeric: tabular-nums; }
-.total-banner .total-num { font-size: 1.05rem; }
-.total-banner small { font-weight: 600; opacity: 0.9; font-size: 0.68rem; white-space: nowrap; }
+.total-banner .total-num { font-size: 1.6rem; line-height: 1.05; }
+.total-banner small { font-weight: 600; opacity: 0.9; font-size: 0.74rem; white-space: nowrap; }
 .rankbar { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
 .rankbar-track { width: 46px; height: 6px; background: var(--accent-soft); border-radius: 999px; overflow: hidden; }
 .rankbar-fill { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
