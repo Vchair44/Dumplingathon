@@ -292,10 +292,7 @@ export function Feed({ playerId, admin, onEdited }: {
           <SquarePost key={`c-${it.c.id}`} c={it.c} name={nameOf(it.c.player_id)} rank={rankOf(it.c.player_id)} board={boardById.get(it.c.board_id)!}
             challenges={challenges} linked={it.c.dumpling_entry_id ? entryById.get(it.c.dumpling_entry_id) : undefined}
             mine={it.c.player_id === playerId} admin={admin} pending={pending} onDeny={deny} onPerson={() => setPerson(it.c.player_id)}
-            onEdit={() => {
-              const l = it.c.dumpling_entry_id ? entryById.get(it.c.dumpling_entry_id) : undefined;
-              if (l) editVisit(l.v); else editSquare(it.c);
-            }} />
+            onEdit={() => editSquare(it.c)} />
         ))}
 
       {viewing && <BoardViewer standing={viewing} challenges={challenges} onClose={() => setViewing(null)} />}
@@ -472,8 +469,8 @@ function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pen
   onDeny: (table: string, id: string, next: boolean) => void; onPerson: () => void; onEdit: () => void;
 }) {
   const n = board.numbers[c.position];
-  const linkedDenied = !!linked && (linked.e.excluded || linked.e.replaced || linked.v.excluded);
-  const denied = c.excluded || board.excluded || linkedDenied;
+  // 013 A2: a square's attached dumpling never affects whether the square counts.
+  const denied = c.excluded || board.excluded;
   return (
     <article className={`post square ${denied ? 'denied' : ''}`}>
       <button type="button" className="avatar-btn" onClick={onPerson}><Avatar name={name} /></button>
@@ -489,16 +486,16 @@ function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pen
         {linked && <div className="help">with 🥟 {linked.e.name} at {linked.v.restaurant_name}</div>}
         {denied && (
           <div className="denied-tag">
-            ✗ Denied{board.excluded ? ' (whole board)' : linkedDenied && !c.excluded ? ' (its dumpling no longer counts)' : ''}
+            ✗ Denied{board.excluded ? ' (whole board)' : ''}
             {mine && !board.excluded && <> · <a href="#bingo">resubmit on your board</a></>}
           </div>
         )}
         {c.note && <p className="post-note">{c.note}</p>}
         <PinLine c={c} />
         {c.photo_path && <Photo path={c.photo_path} className="feed-photo" blur={c.photo_blur} />}
-        {/* E2: own, counted squares. A dumpling-linked square opens its dumpling post's editor. */}
+        {/* E2: own, counted squares: photo / note (and the attached dumpling, from the Bingo tab). */}
         {mine && !denied && (
-          <button type="button" className="secondary" onClick={onEdit}>{linked ? '✏️ Edit dumpling post' : '✏️ Edit'}</button>
+          <button type="button" className="secondary" onClick={onEdit}>✏️ Edit</button>
         )}
       </div>
     </article>

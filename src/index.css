@@ -369,3 +369,10 @@ button.primary.paused:disabled { background: #b9aeac; border-color: #b9aeac; col
 .pick-main, .pick-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.button-link { display: block; text-align: center; text-decoration: none; padding: 12px; border-radius: 12px; }
 .dumpling-picker p a { color: var(--accent); font-weight: 600; }
+/* 013: board setup = three equal buttons (Shuffle / Random / Clear) */
+.pick-count { margin: 10px 0 6px; text-align: center; }
+.setup-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.setup-btns button { min-height: 44px; padding: 8px 4px; white-space: nowrap; }
+.paste-box textarea { font-size: 16px; }
+.paste-preview { margin: 6px 0 10px; padding-left: 22px; font-size: 13px; }
+.paste-preview li { overflow-wrap: anywhere; }

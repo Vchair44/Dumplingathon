@@ -478,7 +478,7 @@ function RulesAdmin({ app }: { app: AppState }) {
 // ---------------------------------------------------------------------
 // Bingo: editable challenge list
 // ---------------------------------------------------------------------
-interface ChallengeRow { number: number; text: string; active: boolean; requires_dumpling: boolean }
+interface ChallengeRow { number: number; text: string; active: boolean }
 
 function ChallengeEditor() {
   const [rows, setRows] = useState<ChallengeRow[] | null>(null);
@@ -487,9 +487,16 @@ function ChallengeEditor() {
   const [busy, setBusy] = useState<number | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [paste, setPaste] = useState('');
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteResult, setPasteResult] = useState<string | null>(null);
+  const [confirmPaste, setConfirmPaste] = useState(false);
+  // One challenge per line; blank lines dropped; leading "12." / "12)" / "- " numbering stripped.
+  const pasted = paste.split(/\r?\n/).map((l) => l.replace(/^\s*(?:\d+\s*[.)]|[-*•])\s*/, '').trim()).filter(Boolean);
+  const tooLong = pasted.findIndex((l) => l.length > 300);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase!.from('bingo_challenges').select('number, text, active, requires_dumpling').order('number');
+    const { data, error } = await supabase!.from('bingo_challenges').select('number, text, active').order('number');
     if (error) throw new Error(error.message);
     setRows(data as ChallengeRow[]);
   }, []);
@@ -521,6 +528,25 @@ function ChallengeEditor() {
     setBusy(null);
   };
 
+  // A4: replace the whole list in one atomic call (admin_replace_challenges, migration 013).
+  const replaceAll = async () => {
+    setBusy('new');
+    setError(null);
+    setPasteResult(null);
+    const { data, error } = await supabase!.rpc('admin_replace_challenges', { p_lines: pasted });
+    debugLog('admin.challenge.replace_all', { lines: pasted.length, result: data, error: error?.message });
+    if (error) setError(error.message);
+    else {
+      const r = data as { updated: number; added: number; deactivated: number };
+      setPasteResult(`Saved ${pasted.length} challenges: ${r.updated} replaced, ${r.added} added, ${r.deactivated} deactivated.`);
+      setPaste('');
+      setPasteOpen(false);
+    }
+    setConfirmPaste(false);
+    await load().catch(() => {});
+    setBusy(null);
+  };
+
   const active = rows?.filter((r) => r.active).length ?? 0;
 
   return (
@@ -530,9 +556,38 @@ function ChallengeEditor() {
         <button type="button" className="link" onClick={() => setOpen(!open)}>{open ? 'hide' : `edit (${rows?.length ?? '…'})`}</button>
       </div>
       <p className="help">
-        {active} active {active < 16 && <strong className="error">(boards need at least 16!)</strong>}. New boards draw from
-        active challenges. Locked boards keep their numbers, but text edits show up on them live. Tick 🥟 for challenges that must be completed by posting a dumpling. Inline markdown works: **bold**, *italics*, [link text](https://…).
+        {active} active{active < 16 && <> <strong className="error">(boards need at least 16!)</strong></>}. New boards draw from
+        active challenges. Locked boards keep their numbers, but text edits show up on them live. Inline markdown works: **bold**, *italics*, [link text](https://…).
       </p>
+      <button type="button" className="secondary wide" onClick={() => { setPasteOpen(!pasteOpen); setConfirmPaste(false); }}>
+        {pasteOpen ? 'Cancel paste' : '📋 Paste the whole list'}
+      </button>
+      {pasteResult && <div className="banner ok-banner">{pasteResult}</div>}
+      {pasteOpen && (
+        <div className="field paste-box">
+          <label className="field-label" htmlFor="paste-ch">One challenge per line</label>
+          <textarea id="paste-ch" rows={10} value={paste} placeholder={'Eat a soup dumpling\nTry a dessert dumpling\n…'}
+            onChange={(e) => { setPaste(e.target.value); setConfirmPaste(false); }} />
+          <p className="help">
+            <strong>{pasted.length}</strong> challenge{pasted.length === 1 ? '' : 's'}. Line 1 becomes #1, line 2 #2, and so on.
+            Challenges after the last line are deactivated (not deleted). Numbers like "1." at the start are removed.
+            Boards already locked keep their numbers and show the new text.
+          </p>
+          {pasted.length > 0 && pasted.length < 16 && <p className="help error">Need at least 16.</p>}
+          {tooLong >= 0 && <p className="help error">Line {tooLong + 1} is over 300 characters.</p>}
+          {pasted.length > 0 && (
+            <>
+              <ol className="paste-preview">{pasted.slice(0, 5).map((l, i) => <li key={i}><Md text={l} inline /></li>)}</ol>
+              {pasted.length > 5 && <p className="help">… and {pasted.length - 5} more</p>}
+            </>
+          )}
+          <button type="button" className={`primary wide ${confirmPaste ? 'danger-bg' : ''}`}
+            disabled={busy === 'new' || pasted.length < 16 || pasted.length > 500 || tooLong >= 0}
+            onClick={() => (confirmPaste ? void replaceAll() : setConfirmPaste(true))}>
+            {busy === 'new' ? 'Saving…' : confirmPaste ? `Tap again: replace with these ${pasted.length}` : `Replace the list with these ${pasted.length}`}
+          </button>
+        </div>
+      )}
       {open && rows && (
         <>
           <ol className="challenge-edit">
@@ -548,8 +603,6 @@ function ChallengeEditor() {
                       onClick={() => void update(r.number, { text: val.trim() })}>Save</button>}
                     <label className="check small"><input type="checkbox" checked={r.active} disabled={busy === r.number}
                       onChange={(e) => void update(r.number, { active: e.target.checked })} /> active</label>
-                    <label className="check small" title="Completed by posting a dumpling for it"><input type="checkbox" checked={r.requires_dumpling} disabled={busy === r.number}
-                      onChange={(e) => void update(r.number, { requires_dumpling: e.target.checked })} /> 🥟 needs dumpling</label>
                   </div>
                 </li>
               );

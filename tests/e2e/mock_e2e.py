@@ -23,8 +23,9 @@ NOW = lambda: dt.datetime.now(dt.timezone.utc)
 iso = lambda d: d.isoformat()
 SIG = {'player_enter': {'p_nickname','p_pin','p_create'}, 'player_rename': {'p_token','p_nickname'},
        'submit_visit': {'p_token','p_client_submission_id','p_visit','p_dumplings'}, 'edit_visit': {'p_token','p_visit_id','p_visit','p_dumplings'},
-       'bingo_lock_board': {'p_token','p_numbers'}, 'bingo_mark': {'p_token','p_position','p_photo_path','p_note','p_lat','p_lng','p_location','p_photo_blur'},
-       'bingo_edit_square': {'p_token','p_position','p_photo_path','p_note','p_photo_blur'},
+       'bingo_lock_board': {'p_token','p_numbers'}, 'bingo_mark': {'p_token','p_position','p_photo_path','p_note','p_lat','p_lng','p_location','p_photo_blur','p_entry_id'},
+       'bingo_edit_square': {'p_token','p_position','p_photo_path','p_note','p_photo_blur','p_entry_id'},
+       'admin_replace_challenges': {'p_lines'},
        'bingo_mark_dumpling': {'p_token','p_position','p_entry_id'},
        'bingo_unmark': {'p_token','p_position'}, 'get_app_state': set(), 'is_admin': set(), 'player_sign_out': {'p_token'},
        'admin_set_pin': {'p_player_id','p_pin'}, 'admin_rename_player': {'p_player_id','p_nickname'},
@@ -78,14 +79,21 @@ async def rest(route):
         if fn == 'is_admin': return await ok(True)
         if fn == 'admin_register_device': return await ok({'admin': True, 'approved': DEV['approved'], 'code': 'AB12CD34', 'enrollment_open': False})
         if fn == 'bingo_mark':
-            comps.append({'id': 'mc%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'photo_path': args['p_photo_path'], 'photo_blur': args['p_photo_blur'], 'note': args['p_note'], 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': None, 'lat': args['p_lat'], 'lng': args['p_lng'], 'location_text': args['p_location']})
+            comps.append({'id': 'mc%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'photo_path': args['p_photo_path'], 'photo_blur': args['p_photo_blur'], 'note': args['p_note'], 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': args['p_entry_id'], 'lat': args['p_lat'], 'lng': args['p_lng'], 'location_text': args['p_location']})
             return await ok('mc')
-        if fn == 'bingo_mark_dumpling':   # 011 D1
+        if fn == 'admin_replace_challenges':   # 013 A4
+            L = args['p_lines']; upd = sum(1 for c in CH if c['number'] <= len(L)); off = sum(1 for c in CH if c['number'] > len(L) and c['active'])
+            for c in CH:
+                if c['number'] <= len(L): c.update(text=L[c['number'] - 1], active=True)
+                else: c['active'] = False
+            for i in range(len(CH), len(L)): CH.append({'number': i + 1, 'text': L[i], 'active': True, 'requires_dumpling': False})
+            return await ok({'updated': upd, 'added': max(0, len(L) - upd), 'deactivated': off})
+        if fn == 'bingo_mark_dumpling':   # legacy (pages loaded before 013)
             comps.append({'id': 'md%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'photo_path': None, 'photo_blur': False, 'note': None, 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': args['p_entry_id'], 'lat': None, 'lng': None, 'location_text': None})
             return await ok('md')
         if fn == 'bingo_edit_square':
             c = next(c for c in comps if c['position'] == args['p_position'])
-            c.update(photo_path=args['p_photo_path'], photo_blur=args['p_photo_blur'], note=args['p_note'])
+            c.update(photo_path=args['p_photo_path'], photo_blur=args['p_photo_blur'], note=args['p_note'], dumpling_entry_id=args['p_entry_id'])
             return await ok(c['id'])
         if fn == 'player_pin_status': return await ok({'ok': True, 'pin_upgrade': PIN['short']})
         if fn == 'player_change_pin':
@@ -96,8 +104,6 @@ async def rest(route):
             return await ok({'ok': True, 'status': 'created', 'token': 'tok-1', 'player_id': TESS, 'nickname': 'Tess'})
         if fn == 'bingo_lock_board':
             board = {'id': 'mb1', 'player_id': TESS, 'numbers': args['p_numbers'], 'excluded': False, 'created_at': iso(NOW())}
-            for c in CH:
-                if c['number'] == args['p_numbers'][0]: c['requires_dumpling'] = True
             return await ok([board])
         if fn in ('submit_visit', 'edit_visit'):
             if fn == 'edit_visit': visits[0]['excluded'] = False; visits[0]['edited_at'] = iso(NOW())
@@ -200,15 +206,33 @@ async def main():
         print('  notes placeholder:', (await pg.locator('form .card').nth(1).locator('textarea').get_attribute('placeholder'))[:30])
         await pg.goto(BASE + '/#bingo'); await pg.wait_for_timeout(900)
         for n in ['7', '12', '33']: await pg.locator('.num', has_text=re.compile(f'^{n}$')).click()
-        await pg.click('text=🎲 Random'); await pg.click('text=🔀 Shuffle'); await pg.wait_for_timeout(200)
+        await pg.click('button:has-text("🎲 Random")'); await pg.wait_for_timeout(150)
+        full1 = sorted(int(t) for t in await pg.locator('.num.on').all_inner_texts())
+        rand_enabled = await pg.locator('button:has-text("🎲 Random")').is_enabled()
+        await pg.click('button:has-text("🎲 Random")'); await pg.wait_for_timeout(150)
+        full2 = sorted(int(t) for t in await pg.locator('.num.on').all_inner_texts())
+        btns = pg.locator('.setup-btns button')
+        print('B1 setup: buttons:', await btns.all_inner_texts(), '| all real <button>s in one row:', await btns.count() == 3 and len({round((await btns.nth(i).bounding_box())['y']) for i in range(3)}) == 1,
+              '| Random enabled when full:', rand_enabled, '| re-roll changed board:', full1 != full2, len(full2))
+        for w in (320,):
+            await pg.set_viewport_size({'width': w, 'height': 844}); await pg.wait_for_timeout(150)
+            print('B1 setup %d: buttons fit:' % w, await pg.evaluate('[...document.querySelectorAll(".setup-btns button")].every(b => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth)'))
+            await pg.locator('.setup-btns').scroll_into_view_if_needed(); await pg.screenshot(path='tests/e2e/shots/bingo_setup_%d.png' % w)
+        await pg.set_viewport_size({'width': 390, 'height': 844})
+        await pg.click('button:has-text("✖ Clear")'); await pg.wait_for_timeout(100)
+        print('B1 clear -> picks:', await pg.locator('.num.on').count())
+        for n in ['7', '12', '33']: await pg.locator('.num', has_text=re.compile(f'^{n}$')).click()
+        await pg.click('button:has-text("🎲 Random")'); await pg.click('button:has-text("🔀 Shuffle")'); await pg.wait_for_timeout(200)
         print('3 picks:', await pg.locator('.num.on').count(), '| hidden preview text:', await pg.locator('.sq-text').count())
         await pg.click('text=🔒 Lock in'); await pg.click('text=Tap again: lock in for good'); await pg.wait_for_timeout(1000)
         lock = [a for f, a in calls if f == 'bingo_lock_board'][-1]
         print('  lock args ok:', len(lock['p_numbers']) == 16 and len(set(lock['p_numbers'])) == 16 and {7, 12, 33} <= set(lock['p_numbers']), '| board squares w/ text:', await pg.locator('.sq-text').count())
         await pg.locator('.sq').first.click(); await pg.wait_for_timeout(300)
-        print('4 dumpling square: picker lists my counted dumplings:', [t.replace('\n', ' / ') for t in await pg.locator('.pick-list li').all_inner_texts()],
-              '| old post-for-square button gone:', await pg.locator('text=Post a dumpling for this square').count() == 0)
-        await pg.locator('.dumpling-picker a[href="#log"]').first.click(); await pg.wait_for_timeout(800)
+        print('4 square form (all optional): photo:', await pg.locator('.sheet input[type=file]').count() == 1, '| pin btn:', await pg.locator('.sheet button:has-text("Drop a pin")').count() == 1,
+              '| dumpling select:', await pg.locator('.sheet select').count() == 1, '| note:', await pg.locator('.sheet textarea').count() == 1,
+              '| options:', await pg.locator('.sheet select option').all_inner_texts(), '| no needs-dumpling marker:', await pg.locator('.sq-num', has_text='🥟').count() == 0)
+        await pg.click('.sheet button.link:has-text("close")')
+        await pg.goto(BASE + '/#log'); await pg.wait_for_timeout(800)
         print('  on post tab:', pg.url.endswith('#log'), '| form has no bingo picker:', await pg.locator('form select').count() == 0 and await pg.locator('form >> text=Counts for a bingo square').count() == 0)
         await pg.fill('#visit-restaurant_name', 'Din Tai Fung')
         card = pg.locator('form .card').nth(1)
@@ -225,35 +249,34 @@ async def main():
         sv = [a for f, a in calls if f == 'submit_visit'][-1]
         print('  submit args:', sv['p_visit']['restaurant_name'], 'no bingo_position sent:', 'bingo_position' not in sv['p_dumplings'][0], sv['p_dumplings'][0]['final_rating'], '| success banner:', await pg.locator('.ok-banner').count())
         print('   submitted photo_path is the full (not _t):', sv['p_dumplings'][0].get('photo_path'), sv['p_dumplings'][0].get('photo_path') in up_paths and '_t' not in sv['p_dumplings'][0].get('photo_path'))
-        # 011 D1: pick a posted dumpling for the 🥟 square (Tess gets a counted visit just for this block)
+        # 013 A1: mark a square with an optional posted dumpling + note (Tess gets a counted visit just for this block)
         TV = {**visits[1], 'id': 'v-tess', 'player_id': TESS, 'nickname': 'Tess', 'restaurant_name': 'Din Tai Fung', 'location_text': None, 'excluded': False,
               'photo_path': None, 'dumpling_entries': [entry('e-t1', 'Pork XLB', 8, 5), entry('e-t2', 'Shrimp shumai', 2, 4, exc=True), entry('e-t3', 'Extremely long dumpling name that keeps going and going', 3, 4)]}
         for e in TV['dumpling_entries']: e.setdefault('photo_blur', False)
         visits.append(TV)
-        PICK = 'button:has-text("Complete with this dumpling")'
         for w in (390, 320):
             await pg.set_viewport_size({'width': w, 'height': 844}); await pg.goto(BASE + '/#bingo'); await pg.reload(); await pg.wait_for_timeout(1000)
             await pg.locator('.sq').first.click(); await pg.wait_for_timeout(300)
-            print('D1 picker %d: items:' % w, [t.replace('\n', ' / ') for t in await pg.locator('.pick-list li').all_inner_texts()],
-                  '| button disabled before pick:', not await pg.locator(PICK).is_enabled(),
+            print('A1 sheet %d: options:' % w, await pg.locator('.sheet select option').all_inner_texts(),
                   '| sheet overflow-x:', await pg.evaluate('(() => { const s = document.querySelector(".sheet"); return s.scrollWidth > s.clientWidth; })()'),
-                  '| long name ellipsized:', await pg.locator('.pick-list .pick-main').last.evaluate('e => e.scrollWidth > e.clientWidth'))
-            await pg.screenshot(path='tests/e2e/shots/bingo_pick_%d.png' % w)
-        await pg.locator('.pick-list label').first.click(); await pg.click(PICK); await pg.wait_for_timeout(900)
-        bmd = [a for f, a in calls if f == 'bingo_mark_dumpling'][-1]
-        print('  bingo_mark_dumpling args:', bmd['p_position'], bmd['p_entry_id'], '| sheet closed:', await pg.locator('.sheet').count() == 0,
+                  '| select fits:', await pg.evaluate('(() => { const e = document.querySelector(".sheet select"); return e.getBoundingClientRect().right <= document.querySelector(".sheet").getBoundingClientRect().right; })()'))
+            await pg.locator('.sheet select').scroll_into_view_if_needed(); await pg.screenshot(path='tests/e2e/shots/bingo_square_%d.png' % w)
+        await pg.locator('.sheet select').select_option('e-t1'); await pg.fill('#bingo-note', 'with pork')
+        await pg.click('.sheet button:has-text("Mark complete")'); await pg.wait_for_timeout(900)
+        bm1 = [a for f, a in calls if f == 'bingo_mark'][-1]
+        print('  bingo_mark args: pos', bm1['p_position'], '| entry', bm1['p_entry_id'], '| note', bm1['p_note'], '| sheet closed:', await pg.locator('.sheet').count() == 0,
               '| square done:', 'done' in (await pg.locator('.sq').first.get_attribute('class')))
         await pg.locator('.sq').first.click(); await pg.wait_for_timeout(300)
         print('  done banner:', await pg.locator('.sheet .ok-banner').inner_text())
-        await pg.click('.sheet button.link:has-text("close")')
-        picked = next(e for v in visits for e in v['dumpling_entries'] if e['id'] == bmd['p_entry_id'])
-        picked['excluded'] = True; await pg.reload(); await pg.wait_for_timeout(1000)
-        print('D1b dumpling denied -> square not done:', 'rejected' in (await pg.locator('.sq').first.get_attribute('class')))
-        await pg.locator('.sq').first.click(); await pg.wait_for_timeout(300)
-        print('  lost banner:', await pg.locator('.sheet .error-banner').count(), '| picker offers the others:', await pg.locator('.pick-list li').count())
-        await pg.click('.sheet button.link:has-text("close")')
-        picked['excluded'] = False; visits.remove(TV); comps[:] = [c for c in comps if not c.get('dumpling_entry_id')]
-
+        await pg.click('.sheet button:has-text("✏️ Edit")'); await pg.wait_for_timeout(200)
+        print('  edit form dumpling preselected:', await pg.locator('.sheet select').input_value())
+        await pg.locator('.sheet select').select_option(''); await pg.click('.sheet button:has-text("Save changes")'); await pg.wait_for_timeout(900)
+        es1 = [a for f, a in calls if f == 'bingo_edit_square'][-1]
+        print('  edit cleared dumpling: entry', es1['p_entry_id'], '| note kept:', es1['p_note'])
+        TV['dumpling_entries'][0]['excluded'] = True; next(c for c in comps if c['position'] == 0)['dumpling_entry_id'] = 'e-t1'
+        await pg.reload(); await pg.wait_for_timeout(1000)
+        print('A2 its dumpling denied -> square still done:', 'done' in (await pg.locator('.sq').first.get_attribute('class')))
+        TV['dumpling_entries'][0]['excluded'] = False; visits.remove(TV); comps[:] = [c for c in comps if c['position'] != 0]
         await pg.set_viewport_size({'width': 390, 'height': 844})
         store['gets'].clear()
         await pg.goto(BASE + '/#board'); await pg.wait_for_timeout(1200)
@@ -439,6 +462,17 @@ async def main():
         print('  pageerrors so far:', errs[-2:]); print('  admin bingo requests in 3s:', len(calls) - n0, '| edit btn:', await pg.locator('.card-head button.link').all_inner_texts())
         print('  admin bingo tab: board review gone:', await pg.locator('text=/whole board/i').count() == 0, '| cards:', await pg.locator('.card h2').all_inner_texts())
         await pg.screenshot(path='tests/e2e/shots/v5_admin_bingo.png')
+        print('A4 no needs-dumpling checkbox:', await pg.locator('text=needs dumpling').count() == 0)
+        await pg.click('button:has-text("Paste the whole list")'); await pg.wait_for_timeout(200)
+        await pg.fill('#paste-ch', '\n'.join(f'{i}. Pasted challenge {i}' for i in range(1, 21)) + '\n\n')
+        print('A4 paste: count text:', (await pg.locator('.paste-box .help strong').first.inner_text()), '| preview items:', await pg.locator('.paste-preview li').count())
+        await pg.set_viewport_size({'width': 320, 'height': 844}); await pg.wait_for_timeout(150)
+        await pg.locator('.paste-box').scroll_into_view_if_needed(); await pg.screenshot(path='tests/e2e/shots/admin_paste_320.png')
+        print('A4 paste 320 overflow-x:', await pg.evaluate('document.documentElement.scrollWidth > innerWidth'))
+        await pg.set_viewport_size({'width': 390, 'height': 844})
+        await pg.click('button:has-text("Replace the list with these 20")'); await pg.click('button:has-text("Tap again: replace")'); await pg.wait_for_timeout(800)
+        rc = [a for f, a in calls if f == 'admin_replace_challenges'][-1]
+        print('  admin_replace_challenges: lines', len(rc['p_lines']), '| first:', rc['p_lines'][0], '| result:', await pg.locator('.ok-banner').last.inner_text())
         await pg.locator('.card-head button.link', has_text='edit').click(); await pg.wait_for_timeout(500)
         print('  needs-dumpling toggles:', await pg.locator('text=🥟 needs dumpling').count())
         print('HEADER x-admin-device sent  player pages:', hdr['player'], ' admin pages:', hdr['admin'])

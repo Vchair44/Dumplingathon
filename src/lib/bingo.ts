@@ -4,7 +4,7 @@
 // server is the source of truth for counts/times (bingo_standings); the
 // client copy is only used for highlighting and the "BINGO!" banner.
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { debugLog } from './debug';
 import { useLiveRefresh, type LiveStatus } from './live';
 import { getSession, handleAuthError } from './session';
@@ -49,7 +49,7 @@ export interface Standing {
   last_at: string | null;
 }
 
-export interface Challenge { number: number; text: string; active: boolean; requires_dumpling: boolean }
+export interface Challenge { number: number; text: string; active: boolean }
 
 export const COMPLETION_COLS =
   'id, board_id, player_id, position, photo_path, photo_blur, note, retracted, excluded, completed_at, dumpling_entry_id, lat, lng, location_text';
@@ -57,18 +57,15 @@ export const COMPLETION_COLS =
 export const BINGO_TABLES = ['bingo_boards', 'bingo_completions', 'bingo_challenges'];
 
 /** Positions that count on the client side (server also checks linked dumplings, board exclusion). */
-/** Squares that count. With `countedEntries`, a dumpling square counts only while its dumpling does
- *  (mirrors the bingo_counted view); without it, only retracted/denied squares are dropped. */
-export function countedPositions(completions: Completion[], countedEntries?: Set<string>): Set<number> {
-  return new Set(completions
-    .filter((c) => !c.retracted && !c.excluded && (!countedEntries || !c.dumpling_entry_id || countedEntries.has(c.dumpling_entry_id)))
-    .map((c) => c.position));
+/** Squares that count: not retracted, not denied (mirrors bingo_counted; 013 A2: the dumpling doesn't matter). */
+export function countedPositions(completions: Completion[]): Set<number> {
+  return new Set(completions.filter((c) => !c.retracted && !c.excluded).map((c) => c.position));
 }
 export const completeLines = (counted: Set<number>) => LINES.filter((l) => l.every((p) => counted.has(p)));
 
 export async function loadChallenges(): Promise<Map<number, Challenge>> {
   if (!supabase) return new Map();
-  const { data, error } = await supabase.from('bingo_challenges').select('number, text, active, requires_dumpling').order('number');
+  const { data, error } = await supabase.from('bingo_challenges').select('number, text, active').order('number');
   if (error) throw new Error(error.message);
   return new Map((data as Challenge[]).map((c) => [c.number, c]));
 }
@@ -91,19 +88,17 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 }
 
 export const lockBoard = (numbers: number[]) => rpc<unknown>('bingo_lock_board', { p_numbers: numbers });
-export const markSquare = (position: number, photoPath: string | null, note: string, pin: Pin | null, blur = false) =>
+/** 012 A1: mark any square; photo, pin, note and a posted dumpling are all optional. */
+export const markSquare = (position: number, photoPath: string | null, note: string, pin: Pin | null, blur = false, entryId: string | null = null) =>
   rpc<string>('bingo_mark', {
     p_position: position, p_photo_path: photoPath, p_note: note,
     p_lat: pin?.lat ?? null, p_lng: pin?.lng ?? null, p_location: pin?.address ?? null,
-    p_photo_blur: blur && !!photoPath,
+    p_photo_blur: blur && !!photoPath, p_entry_id: entryId,
   });
 /** E2: edit a completed square's photo / note / blur (exact values; completion time unchanged). */
-export const editSquare = (position: number, photoPath: string | null, note: string, blur: boolean) =>
-  rpc<string>('bingo_edit_square', { p_position: position, p_photo_path: photoPath, p_note: note, p_photo_blur: blur && !!photoPath });
+export const editSquare = (position: number, photoPath: string | null, note: string, blur: boolean, entryId: string | null) =>
+  rpc<string>('bingo_edit_square', { p_position: position, p_photo_path: photoPath, p_note: note, p_photo_blur: blur && !!photoPath, p_entry_id: entryId });
 export const unmarkSquare = (position: number) => rpc<null>('bingo_unmark', { p_position: position });
-/** 011 D1: complete a 🥟 square with one of my posted dumplings that still counts. */
-export const markSquareWithDumpling = (position: number, entryId: string) =>
-  rpc<string>('bingo_mark_dumpling', { p_position: position, p_entry_id: entryId });
 
 export function clock(iso: string | null): string {
   if (!iso) return '—';
@@ -120,8 +115,7 @@ export interface MyBingo {
   completions: Completion[];
   challenges: Map<number, Challenge>;
   standing: Standing | null;
-  myDumplings: MyDumpling[];        // my dumplings that currently count, newest first (picker for 🥟 squares)
-  countedEntries: Set<string>;      // their ids
+  myDumplings: MyDumpling[];        // my dumplings that currently count, newest first (optional attachment on squares)
   status: LiveStatus;
   reload: () => Promise<void>;
 }
@@ -166,7 +160,6 @@ export function useMyBingo(playerId: string | null): MyBingo {
   }, [playerId]);
 
   const status = useLiveRefresh(load, `mybingo-${playerId ?? 'anon'}`, [...BINGO_TABLES, 'dumpling_entries', 'restaurant_visits']);
-  const countedEntries = useMemo(() => new Set(myDumplings.map((d) => d.id)), [myDumplings]);
-  return { board, completions, challenges, standing, myDumplings, countedEntries, status, reload: load };
+  return { board, completions, challenges, standing, myDumplings, status, reload: load };
 }
 

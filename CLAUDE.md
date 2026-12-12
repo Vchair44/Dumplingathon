@@ -22,7 +22,7 @@ Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; m
 ## Layout
 ```
 supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
-supabase/migrations/002..012     applied in order on prod (see "Deployed state"; 009 may run after 010)
+supabase/migrations/002..013     applied in order on prod (see "Deployed state"; 009 may run after 010)
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
 src/config/ranks.ts              "Stomach capacity" titles (passport list) + dumpling thresholds, shown in the feed
@@ -67,10 +67,12 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   approved device approves them. Lockout recovery: `update public.app_settings set admin_enrollment_open = true;`
   Shared admin login: Supabase user `admin@dumplingathon.com`; the page asks only for the password (never in code).
 - **Bingo:** 64 challenges, 4×4. Players pick 16 numbers (select / 🎲 random / 🔀 shuffle) and lock in; text is hidden
-  until locked; boards are immutable (trigger). `requires_dumpling` challenges complete only by picking one of
-  the player's own counted posted dumplings on the Bingo tab (`bingo_mark_dumpling`, migration 011; one dumpling may
-  serve several squares). Posts never complete squares (`bingo_position` is ignored); editing a post carries squares
-  over via `replaces_entry_id`. A square counts only while its dumpling counts; denying a square never touches the dumpling. First-bingo and blackout times
+  until locked; boards are immutable (trigger). Every square takes an optional photo, pin, note and one of the
+  player's own counted posted dumplings (`bingo_mark(..., p_entry_id)`, migration 013; one dumpling may serve several
+  squares). "Needs dumpling" is retired (`requires_dumpling` column kept, ignored). Posts never complete squares
+  (`bingo_position` ignored); editing a post carries attached dumplings over via `replaces_entry_id`. A square counts
+  unless retracted/denied/board denied; its dumpling's status never matters, and denying a square never touches the dumpling.
+  Admins replace the whole challenge list by pasting (`admin_replace_challenges`, atomic; extras deactivated). First-bingo and blackout times
   are computed by views (`bingo_standings`), so exclusions recompute both ways. Squares can carry a pin + address.
 - **Photos:** optional, shrunk on-device to ≤1600px JPEG (~300–700 KB), path `photos/<player_id>/<uuid>.jpg`.
   Submit waits for uploads; the DB verifies that the photo exists and belongs to the player.
@@ -99,6 +101,7 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
 - 012 (PINs 6–12 digits, UPDATE_pin6.md): push the code, then run 012 right after. Ask whether 012 ran.
 - 010 (scoring, UPDATE_scoring.md): run before pushing the code that reads `leaderboard.score`. Ask whether 010 ran.
 - 011 (bingo: pick a posted dumpling, UPDATE_bingo_pick.md): needs 009; run before pushing (new client calls `bingo_mark_dumpling`).
+- 013 (optional square attachments + challenge paste, UPDATE_bingo_optional.md): run before pushing (bingo_mark gains p_entry_id).
 - 008 (game window) + markdown + branding + test-site support: delivered in UPDATE_window_markdown_brand.md;
   008 and the push must go together. Ask whether 008 ran and whether the test site exists yet.
 - 009 (edit own posts, photo blur, banned words): UPDATE_edit_blur_clean.md. **Run 009 before pushing** the code
