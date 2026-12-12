@@ -63,6 +63,7 @@ def live():
     t = lambda k: S[k] and dt.datetime.fromisoformat(S[k])
     return not S['frozen'] and (not S['open_at'] or NOW() >= t('open_at')) and (not S['close_at'] or NOW() < t('close_at'))
 STANDINGS_EXTRA = []  # extra boards for the bingo ranking (BR1) check
+LB_OVERRIDE = {}      # player_id -> leaderboard fields, for the score tiebreak (SC1) check
 def standings():
     out = [other_board, {'board_id': 'lb1', 'player_id': LONG['id'], 'nickname': LONG['nickname'], 'numbers': list(range(40, 56)), 'excluded': False, 'completed': 3, 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': iso(NOW())}]
     out += STANDINGS_EXTRA
@@ -125,7 +126,7 @@ async def rest(route):
         if 'board_id' in qs: s = [x for x in s if x['board_id'] == qs['board_id'][0][3:]]   # honour the filter like PostgREST (maybeSingle needs <= 1 row)
         if single: return await ok(s[0] if s else None)
         return await ok(s)
-    if path == 'leaderboard': return await ok([{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': XP_OVERRIDE.get(p['id'], 29 if p is LONG else 30 - i * 3), 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None, 'score': 11 if p is LONG else 12 - i} for i, p in enumerate(players)])
+    if path == 'leaderboard': return await ok([{**{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': XP_OVERRIDE.get(p['id'], 29 if p is LONG else 30 - i * 3), 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None, 'score': 11 if p is LONG else 12 - i}, **LB_OVERRIDE.get(p['id'], {})} for i, p in enumerate(players)])
     if path == 'players': return await ok(players)
     # 010: a visit's share of the 3-per-restaurant cap; 2nd counted visit gets 0 to exercise the 'already 3 here' chip
     if path == 'visit_scores': return await ok([{'visit_id': v['id'], 'scored': 0 if i == 1 else min(3, sum(e['count'] for e in v['dumpling_entries'] if not e['excluded']))}
@@ -311,6 +312,17 @@ async def main():
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(200)
         print('S5 score-only board: switch gone:', await pg.locator('.lb-card.open button:has-text("Most unique")').count() == 0,
               '| ranked by score:', [x.replace('\n', ' ') for x in (await pg.locator('.lb-card.open .lb-rows li').all_inner_texts())[:3]])
+        # SC1 score tiebreaks: score -> XP (total eaten) -> earliest to get there (last_counted_at). Full ties share a medal.
+        p2, p3, p4 = players[2]['id'], players[3]['id'], players[4]['id']
+        LB_OVERRIDE.update({p2: {'score': 50, 'total_dumplings': 60, 'last_counted_at': iso(NOW() - dt.timedelta(hours=1))},
+                            p3: {'score': 50, 'total_dumplings': 60, 'last_counted_at': iso(NOW() - dt.timedelta(hours=2))},
+                            p4: {'score': 50, 'total_dumplings': 70, 'last_counted_at': iso(NOW())}})
+        await pg.reload(); await pg.wait_for_timeout(900); await dc.click(); await pg.wait_for_timeout(300)
+        print('SC1 score/XP/time order:', [' '.join(x.split()) for x in (await pg.locator('.lb-card.open .lb-rows li').all_inner_texts())[:4]])
+        LB_OVERRIDE[p3]['last_counted_at'] = LB_OVERRIDE[p2]['last_counted_at']
+        await pg.reload(); await pg.wait_for_timeout(900); await dc.click(); await pg.wait_for_timeout(300)
+        print('SC1 full tie shares a medal:', [' '.join(x.split()) for x in (await pg.locator('.lb-card.open .lb-rows li').all_inner_texts())[:4]])
+        LB_OVERRIDE.clear(); await pg.reload(); await pg.wait_for_timeout(900); await dc.click(); await pg.wait_for_timeout(300)
         # S6 level-up chip in the header at phone widths: fits, no overlap with the countdown, nothing clipped off-screen
         CHIP = '''() => { const c = document.querySelector('.account-chip').getBoundingClientRect(); const k = document.querySelector('.header-count'); const kb = k && k.getBoundingClientRect();
             return {text: document.querySelector('.account-chip').innerText.replace(/\\n/g, ' | '), w: Math.round(c.width), h: Math.round(c.height), offscreen: c.right > innerWidth || c.left < 0,
@@ -354,11 +366,13 @@ async def main():
         print('  expand bingo (one at a time): open:', await pg.locator('.lb-card.open').count(), await pg.locator('.lb-card.open').get_attribute('data-board'),
               '| rows:', await pg.locator('.lb-card.open .lb-rows li').count(), '| sub:', await pg.locator('.lb-card.open .lb-sub').first.inner_text())
         await pg.screenshot(path='tests/e2e/shots/lb_expanded_bingo.png')
-        # BR1 same bingos -> more squares ranks higher; earlier first bingo only breaks a squares tie; full ties share a medal.
-        #   expect: P4 (2 bingos) | P2 (1 bingo, 9 sq, later 1st bingo) | P1 & P3 tied (1 bingo, 5 sq, same time) | then 0-bingo boards
-        sb = lambda pl, bid, bingos, done, first: {'board_id': bid, 'player_id': pl['id'], 'nickname': pl['nickname'], 'numbers': list(range(1, 17)), 'excluded': False,
-                                                    'completed': done, 'bingos': bingos, 'first_bingo_at': first, 'blackout_at': None, 'last_at': iso(NOW())}
-        STANDINGS_EXTRA[:] = [sb(players[2], 'xb2', 1, 9, iso(NOW() + dt.timedelta(hours=1))), sb(players[3], 'xb3', 1, 5, other_board['first_bingo_at']), sb(players[4], 'xb4', 2, 6, iso(NOW()))]
+        # BR1 tiebreaks: rows (bingos) -> squares -> earliest to get there (last_at). Full ties share a medal.
+        #   expect: P6 blackout (earlier) | P7 blackout (later) | P4 (2 bingos) | P2 (1 bingo, 9 sq) | P3 (1/5, earlier last_at) | P1 & P5 tied (1/5, same last_at) | 0-bingo boards
+        sb = lambda pl, bid, bingos, done, last: {'board_id': bid, 'player_id': pl['id'], 'nickname': pl['nickname'], 'numbers': list(range(1, 17)), 'excluded': False,
+                                                   'completed': done, 'bingos': bingos, 'first_bingo_at': last, 'blackout_at': last if done == 16 else None, 'last_at': last}
+        ago = lambda h: iso(NOW() - dt.timedelta(hours=h))
+        STANDINGS_EXTRA[:] = [sb(players[2], 'xb2', 1, 9, ago(5)), sb(players[3], 'xb3', 1, 5, ago(3)), sb(players[4], 'xb4', 2, 6, ago(1)),
+                              sb(players[5], 'xb5', 1, 5, other_board['last_at']), sb(players[6], 'xb6', 10, 16, ago(9)), sb(players[7], 'xb7', 10, 16, ago(8))]
         await pg.reload(); await pg.wait_for_timeout(900); await bc.click(); await pg.wait_for_timeout(300)
         print('BR1 bingo order:', [' '.join(x.split()) for x in await pg.locator('.lb-card.open .lb-rows li').all_inner_texts()])
         await pg.screenshot(path='tests/e2e/shots/lb_bingo_ties.png')

@@ -207,14 +207,21 @@ export function Feed({ playerId, admin, onEdited }: {
 
   // ---- leaderboards
   // Ranked by score only (scored dumplings, max 3 per restaurant).
+  const t = (s: string | null) => (s ? new Date(s).getTime() : 9e15);
+  // Lexicographic on `sort` (lower first), then name for display only. Rows with identical `sort` share a rank (rank()).
+  const bySort = (a: RankRow, b: RankRow) => {
+    for (let i = 0; i < a.sort.length; i++) if (a.sort[i] !== b.sort[i]) return a.sort[i] - b.sort[i];
+    return a.name.localeCompare(b.name);
+  };
+  // Score ranking (LB-S): most scored dumplings; then most XP (total eaten); then earliest to get there
+  // (last_counted_at = time of their latest counted dumpling).
   const dumplingRows: RankRow[] = (leaders ?? [])
     .filter((r) => r.score > 0)
     .map((r) => ({
       key: r.player_id, name: r.nickname, me: r.player_id === playerId, onClick: () => showPerson(r.player_id),
-      sort: [-r.score], short: String(r.score), cells: [String(r.score)],
+      sort: [-r.score, -r.total_dumplings, t(r.last_counted_at)], short: String(r.score), cells: [String(r.score)],
     }))
-    .sort((a, b) => a.sort[0] - b.sort[0] || a.name.localeCompare(b.name));
-  const t = (s: string | null) => (s ? new Date(s).getTime() : 9e15);
+    .sort(bySort);
   const bingoRows: RankRow[] = standings
     .filter((s) => !s.excluded && s.completed > 0)
     .map((s) => ({
@@ -222,11 +229,12 @@ export function Feed({ playerId, admin, onEdited }: {
       short: s.blackout_at ? '⬛ 16/16' : s.bingos > 0 ? `${s.bingos} bingo${s.bingos === 1 ? '' : 's'}` : `${s.completed}/16`,
       cells: [s.blackout_at ? '⬛' : String(s.bingos), `${s.completed}/16`],
       sub: `1st bingo ${shortTime(s.first_bingo_at)} · blackout ${shortTime(s.blackout_at)}`,
-      // Ranking (B-R1): earliest blackout first; then most bingos; then MOST SQUARES; then earliest first bingo.
-      // Rows equal on all four share a rank (same medal).
-      sort: [t(s.blackout_at), -s.bingos, -s.completed, t(s.first_bingo_at)],
+      // Bingo ranking (LB-B): most rows (bingos); then most squares; then earliest to get there
+      // (last_at = time of their latest counted square; for a blackout that's the blackout time).
+      // A blackout has the most rows and squares possible, so blackouts rank first, earliest first.
+      sort: [-s.bingos, -s.completed, t(s.last_at)],
     }))
-    .sort((a, b) => a.sort[0] - b.sort[0] || a.sort[1] - b.sort[1] || a.sort[2] - b.sort[2] || a.sort[3] - b.sort[3] || a.name.localeCompare(b.name));
+    .sort(bySort);
 
   // ---- merged feed
   const ql = q.trim().toLowerCase();
