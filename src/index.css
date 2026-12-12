@@ -1,5 +1,8 @@
 :root {
-  --bg: #fbf7f1;
+  --bg: #6b1a2a;          /* page background: maroon */
+  --on-bg: #fdf3e7;       /* text drawn directly on the background */
+  --on-bg-muted: #e9c9bd; /* secondary text on the background */
+  --on-bg-link: #f6c96b;  /* links on the background (gold, matches --frame) */
   --card: #ffffff;
   --ink: #2b2118;
   --muted: #8a7a6a;
@@ -11,7 +14,7 @@
   --error: #b91c1c;
   --ok: #15803d;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  color: var(--ink);
+  color: var(--on-bg);
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
   /* Site-wide text size: 90% of the browser default (16px -> 14.4px). rem-based sizes scale with it.
@@ -320,3 +323,11 @@ select { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border
 
 /* E1: test-site banner (only when VITE_SITE_LABEL is set) */
 .site-label { position: sticky; top: 0; z-index: 50; background: repeating-linear-gradient(45deg, #7c3aed, #7c3aed 12px, #6d28d9 12px, #6d28d9 24px); color: #fff; font-weight: 800; text-align: center; padding: 6px 10px; font-size: 0.85rem; border-radius: 0 0 10px 10px; margin: 0 0 8px; }
+
+/* ---- Maroon background: text ON the background is light; panels keep dark ink ---- */
+.card, .post, .sheet, .banner, .tabs, input, textarea, select, .account-chip { color: var(--ink); }
+main > .help, main > p, .feed-title .help, header.top .help { color: var(--on-bg-muted); }
+main > a, header.top a.link, header.top > a, main > p a, main > p .link, main > .help .link { color: var(--on-bg-link); }
+.live-dot { color: var(--on-bg-muted); }
+.live-dot.live { color: #86efac; }
+.live-dot.offline { color: #fca5a5; }
