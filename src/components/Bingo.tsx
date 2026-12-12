@@ -1,8 +1,8 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { AppState } from '../lib/appState';
 import {
-  BINGO_TABLES, COMPLETION_COLS, clock, completeLines, countedPositions, editSquare, lockBoard, markSquare, unmarkSquare,
-  type Challenge, type Completion, type MyBingo, type Standing,
+  BINGO_TABLES, COMPLETION_COLS, clock, completeLines, countedPositions, editSquare, lockBoard, markSquare, markSquareWithDumpling, unmarkSquare,
+  type Challenge, type Completion, type MyBingo, type MyDumpling, type Standing,
 } from '../lib/bingo';
 import { debugLog } from '../lib/debug';
 import { mapsLink, usePinDrop } from '../lib/geo';
@@ -17,14 +17,15 @@ import { Md } from './Md';
 // ---------------------------------------------------------------------
 // Grid (shared: my board, other players' boards)
 // ---------------------------------------------------------------------
-export function BingoGrid({ numbers, completions, challenges, onTap, hidden }: {
+export function BingoGrid({ numbers, completions, challenges, onTap, hidden, countedEntries }: {
   numbers: (number | null)[];
   completions: Completion[];
   challenges: Map<number, Challenge>;
+  countedEntries?: Set<string>; // own board: a 🥟 square counts only while its dumpling does
   onTap?: (position: number) => void;
   hidden?: boolean; // setup preview: numbers only
 }) {
-  const counted = countedPositions(completions);
+  const counted = countedPositions(completions, countedEntries);
   const inLine = new Set(completeLines(counted).flat());
   const byPos = new Map(completions.map((c) => [c.position, c]));
   return (
@@ -33,7 +34,7 @@ export function BingoGrid({ numbers, completions, challenges, onTap, hidden }: {
         if (n === null) return <div key={pos} className="sq empty" />;
         const c = byPos.get(pos);
         const ch = challenges.get(n);
-        const state = c && !c.retracted ? (c.excluded ? 'rejected' : 'done') : 'open';
+        const state = c && !c.retracted ? (c.excluded || !counted.has(pos) ? 'rejected' : 'done') : 'open';
         return (
           <button key={pos} type="button" disabled={!onTap}
             className={`sq ${state} ${inLine.has(pos) ? 'line' : ''} ${hidden ? 'hidden-text' : ''}`}
@@ -52,15 +53,14 @@ export function BingoGrid({ numbers, completions, challenges, onTap, hidden }: {
 // ---------------------------------------------------------------------
 // Bingo tab
 // ---------------------------------------------------------------------
-export function Bingo({ my, app, playerId, onLogForSquare }: {
+export function Bingo({ my, app, playerId }: {
   my: MyBingo;
   app: AppState;
   playerId: string;
-  onLogForSquare: (position: number) => void;
 }) {
   if (my.board === undefined) return <p className="help">Loading…</p>;
   if (my.board === null) return <BoardSetup my={my} app={app} />;
-  return <PlayBoard my={my} app={app} playerId={playerId} onLogForSquare={onLogForSquare} />;
+  return <PlayBoard my={my} app={app} playerId={playerId} />;
 }
 
 // ---------------------------------------------------------------------
@@ -140,11 +140,11 @@ function BoardSetup({ my, app }: { my: MyBingo; app: AppState }) {
 // ---------------------------------------------------------------------
 // Play
 // ---------------------------------------------------------------------
-function PlayBoard({ my, app, playerId, onLogForSquare }: { my: MyBingo; app: AppState; playerId: string; onLogForSquare: (p: number) => void }) {
+function PlayBoard({ my, app, playerId }: { my: MyBingo; app: AppState; playerId: string }) {
   const board = my.board!;
   const [open, setOpen] = useState<number | null>(null);
   const [celebrate, setCelebrate] = useState<string | null>(null);
-  const counted = countedPositions(my.completions);
+  const counted = countedPositions(my.completions, my.countedEntries);
   const lines = completeLines(counted);
 
   return (
@@ -164,9 +164,9 @@ function PlayBoard({ my, app, playerId, onLogForSquare }: { my: MyBingo; app: Ap
           {my.standing?.first_bingo_at && <span>1st bingo {clock(my.standing.first_bingo_at)}</span>}
           {my.standing?.blackout_at && <span>⬛ Blackout {clock(my.standing.blackout_at)}</span>}
         </div>
-        <BingoGrid numbers={board.numbers} completions={my.completions} challenges={my.challenges} onTap={app.live ? setOpen : undefined} />
+        <BingoGrid numbers={board.numbers} completions={my.completions} challenges={my.challenges} countedEntries={my.countedEntries} onTap={app.live ? setOpen : undefined} />
         <p className="help">
-          {app.live ? 'Tap a square to see it and mark it done. 🥟 squares are completed by posting a dumpling.' : 'Squares unlock when the game is live.'}
+          {app.live ? 'Tap a square to see it and mark it done. 🥟 squares need one of your posted dumplings.' : 'Squares unlock when the game is live.'}
         </p>
       </section>
 
@@ -177,7 +177,8 @@ function PlayBoard({ my, app, playerId, onLogForSquare }: { my: MyBingo; app: Ap
           challenge={my.challenges.get(board.numbers[open]) ?? { number: board.numbers[open], text: '', active: true, requires_dumpling: false }}
           completion={my.completions.find((c) => c.position === open && !c.retracted) ?? null}
           onClose={() => setOpen(null)}
-          onLog={() => { setOpen(null); onLogForSquare(open); }}
+          myDumplings={my.myDumplings}
+          countedEntries={my.countedEntries}
           onChanged={async (marked) => {
             const before = lines.length;
             await my.reload().catch(() => {});
@@ -194,13 +195,14 @@ function PlayBoard({ my, app, playerId, onLogForSquare }: { my: MyBingo; app: Ap
   );
 }
 
-function SquareSheet({ playerId, position, challenge, completion, onClose, onLog, onChanged }: {
+function SquareSheet({ playerId, position, challenge, completion, myDumplings, countedEntries, onClose, onChanged }: {
   playerId: string;
   position: number;
   challenge: Challenge;
   completion: Completion | null;
+  myDumplings: MyDumpling[];
+  countedEntries: Set<string>;
   onClose: () => void;
-  onLog: () => void;
   onChanged: (marked: boolean) => Promise<void>;
 }) {
   const [photo, setPhoto] = useState<string | null>(null);
@@ -220,7 +222,10 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
   };
 
   const denied = !!completion?.excluded;
-  const done = !!completion && !denied;
+  // A 🥟 square whose dumpling was denied/edited away no longer counts (bingo_counted): pick again.
+  const lostDumpling = !!completion && !denied && !!completion.dumpling_entry_id && !countedEntries.has(completion.dumpling_entry_id);
+  const done = !!completion && !denied && !lostDumpling;
+  const linked = completion?.dumpling_entry_id ? myDumplings.find((d) => d.id === completion.dumpling_entry_id) : undefined;
 
   const markForm = (
     <>
@@ -254,11 +259,12 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
         </div>
         <Md text={challenge.text} className="challenge-text" />
 
-        {denied && <div className="banner error-banner">✗ The hosts denied this one. {challenge.requires_dumpling ? 'Fix the dumpling entry from the Feed, or log a new dumpling for it.' : 'You can resubmit it below.'}</div>}
+        {denied && <div className="banner error-banner">✗ The hosts denied this one. {challenge.requires_dumpling ? 'Your dumpling still counts; pick a dumpling below to resubmit.' : 'You can resubmit it below.'}</div>}
+        {lostDumpling && <div className="banner error-banner">The dumpling for this square was denied or removed from its post, so it doesn't count. Pick another below.</div>}
 
         {done && (
           <>
-            <div className="banner ok-banner">✓ Done at {clock(completion!.completed_at)}{completion!.dumpling_entry_id ? ' (with a logged dumpling)' : ''}</div>
+            <div className="banner ok-banner">✓ Done at {clock(completion!.completed_at)}{linked ? <> with 🥟 {linked.name} at {linked.restaurant}</> : ''}</div>
             {editing ? (
               <SquareEditForm playerId={playerId} completion={completion!} onCancel={() => setEditing(false)}
                 onSaved={async () => { setEditing(false); await onChanged(true); }} />
@@ -280,14 +286,53 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
         )}
 
         {!done && (challenge.requires_dumpling ? (
-          <>
-            <p className="help">🥟 This challenge is completed by posting a dumpling for it.</p>
-            <button type="button" className="primary wide" onClick={onLog}>🥟 Post a dumpling for this square</button>
-          </>
+          <DumplingPicker dumplings={myDumplings} busy={busy} resubmit={denied || lostDumpling}
+            onPick={(entryId) => { debugLog('bingo.pick_dumpling', { position, entryId }); void act(() => markSquareWithDumpling(position, entryId), true); }} />
         ) : markForm)}
 
         {error && <div className="banner error-banner">{error}</div>}
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------
+// 011 D1: a 🥟 square is completed by picking one of my posted dumplings that still counts.
+// The same dumpling may be used for several squares. Posting no longer completes squares.
+// ---------------------------------------------------------------------
+function DumplingPicker({ dumplings, busy, resubmit, onPick }: {
+  dumplings: MyDumpling[];
+  busy: boolean;
+  resubmit: boolean;
+  onPick: (entryId: string) => void;
+}) {
+  const [sel, setSel] = useState<string | null>(null);
+  if (dumplings.length === 0) {
+    return (
+      <div className="dumpling-picker">
+        <p className="help">🥟 This challenge needs a dumpling. Post one first, then come back and pick it here.</p>
+        <a className="primary wide button-link" href="#log">🥟 Post a dumpling</a>
+      </div>
+    );
+  }
+  return (
+    <div className="dumpling-picker">
+      <span className="field-label">🥟 Pick one of your posted dumplings</span>
+      <ul className="pick-list" role="radiogroup">
+        {dumplings.map((d) => (
+          <li key={d.id}>
+            <label className={sel === d.id ? 'on' : ''}>
+              <input type="radio" name="pick-dumpling" value={d.id} checked={sel === d.id} onChange={() => setSel(d.id)} />
+              <span className="pick-main"><strong>{d.name}</strong> × {d.count}</span>
+              <span className="help pick-sub">{d.restaurant} · {clock(d.at)}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="primary wide" disabled={busy || !sel} onClick={() => sel && onPick(sel)}>
+        {busy ? 'Saving…' : resubmit ? 'Resubmit with this dumpling ✓' : 'Complete with this dumpling ✓'}
+      </button>
+      <p className="help">Not listed? <a href="#log">Post it first</a>.</p>
     </div>
   );
 }

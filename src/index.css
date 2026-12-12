@@ -356,3 +356,12 @@ main > a, header.top a.link, header.top > a, main > p a, main > p .link, main > 
 /* F4: game paused -> the Post form stays usable but Submit is plainly greyed out; note sits on the maroon background */
 button.primary.paused:disabled { background: #b9aeac; border-color: #b9aeac; color: #f4efee; opacity: 1; }
 .submit-note { text-align: center; margin: 6px 0 0; color: var(--on-bg-muted); }
+/* 011: pick a posted dumpling for a 🥟 bingo square */
+.dumpling-picker { margin-top: 8px; }
+.pick-list { list-style: none; margin: 6px 0 10px; padding: 0; max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.pick-list label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: #fff; cursor: pointer; min-height: 44px; }
+.pick-list label.on { border-color: var(--accent); background: var(--accent-soft); }
+.pick-list input { grid-row: span 2; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.pick-main, .pick-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.button-link { display: block; text-align: center; text-decoration: none; padding: 12px; border-radius: 12px; }
+.dumpling-picker p a { color: var(--accent); font-weight: 600; }

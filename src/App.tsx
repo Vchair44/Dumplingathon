@@ -7,7 +7,7 @@ import { DumplingForm } from './components/DumplingForm';
 import { Feed } from './components/Feed';
 import { FrozenNotice, HeaderCountdown, Home, RulesCard } from './components/Home';
 import { useAppState } from './lib/appState';
-import { bingoOptions, useMyBingo } from './lib/bingo';
+import { useMyBingo } from './lib/bingo';
 import { debugEnabled, debugLog } from './lib/debug';
 import { useRoute } from './lib/router';
 import { useSession } from './lib/session';
@@ -27,8 +27,6 @@ export default function App() {
   const my = useMyBingo(session?.playerId ?? null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
-  const [preselect, setPreselect] = useState<{ position: number; nonce: number } | null>(null);
-  const options = bingoOptions(my);
   const scores = useScoreboard();
   const total = scores?.total ?? null;
 
@@ -97,11 +95,8 @@ export default function App() {
             playerId={session.playerId}
             disabled={!!configError || !app.live}
             disabledNote={!app.live ? 'Posting is paused right now. Your entries stay here; submit once the game is open.' : undefined}
-            bingo={options}
-            preselect={preselect}
             onSubmitted={(visitId, summary) => {
               setSuccess(summary);
-              setPreselect(null);
               debugLog('submit.success', { visitId, summary });
               void my.reload().catch(() => {});
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -111,12 +106,11 @@ export default function App() {
       )}
 
       {route === 'bingo' && (session
-        ? <Bingo my={my} app={app} playerId={session.playerId}
-            onLogForSquare={(position) => { setPreselect({ position, nonce: Date.now() }); window.location.hash = '#log'; }} />
+        ? <Bingo my={my} app={app} playerId={session.playerId} />
         : <SignInPrompt onOpen={() => setAccountOpen(true)} what="play bingo" />)}
 
       {route === 'board' && (
-        <Feed playerId={session?.playerId ?? null} myCompletions={my.completions} bingoOptions={options} onEdited={() => void my.reload().catch(() => {})} />
+        <Feed playerId={session?.playerId ?? null} onEdited={() => void my.reload().catch(() => {})} />
       )}
 
       {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}

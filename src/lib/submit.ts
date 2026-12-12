@@ -4,7 +4,8 @@ import { toPayload, type FormValues } from './formModel';
 import { getSession, handleAuthError } from './session';
 import { supabase } from './supabase';
 
-export interface DumplingValues { values: FormValues; bingoPosition: number | null }
+// replacesEntryId: in an edit, the old entry this row came from, so its bingo squares follow it (011 D3).
+export interface DumplingValues { values: FormValues; replacesEntryId: string | null }
 
 export interface VisitInput {
   visit: FormValues;
@@ -17,7 +18,7 @@ function payload(input: VisitInput) {
     p_visit: { ...toPayload(VISIT_FIELDS, input.visit), ...(input.coords ?? {}) },
     p_dumplings: input.dumplings.map((d) => ({
       ...toPayload(DUMPLING_FIELDS, d.values),
-      ...(d.bingoPosition !== null ? { bingo_position: d.bingoPosition } : {}),
+      ...(d.replacesEntryId ? { replaces_entry_id: d.replacesEntryId } : {}),
     })),
   };
 }

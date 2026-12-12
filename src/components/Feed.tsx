@@ -125,11 +125,9 @@ const shortTime = (s: string | null) => (s
 // ---------------------------------------------------------------------
 type Item = { kind: 'visit'; at: string; v: VisitRow } | { kind: 'square'; at: string; c: Completion };
 
-export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }: {
+export function Feed({ playerId, admin, onEdited }: {
   playerId: string | null;
   admin?: boolean;
-  myCompletions?: Completion[];
-  bingoOptions?: import('../lib/bingo').BingoOption[];
   onEdited?: () => void;
 }) {
   const [leaders, setLeaders] = useState<LeaderRow[] | null>(null);
@@ -302,7 +300,7 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
 
       {viewing && <BoardViewer standing={viewing} challenges={challenges} onClose={() => setViewing(null)} />}
       {editing && playerId && (() => {
-        const seed = toEditSeed(editing, myCompletions ?? []);
+        const seed = toEditSeed(editing);
         return (
           <div className="sheet-backdrop" onClick={() => setEditing(null)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Edit entry">
@@ -310,7 +308,7 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
               <p className="help">{seed.denied
                 ? 'Fix what the hosts flagged. Resubmitting counts it again (they can deny it again).'
                 : 'Change anything and save. Your post keeps its place in the feed and is marked "edited".'}</p>
-              <DumplingForm playerId={playerId} disabled={false} bingo={bingoOptions ?? []}
+              <DumplingForm playerId={playerId} disabled={false}
                 edit={seed}
                 onCancel={() => setEditing(null)}
                 onSubmitted={(id) => { debugLog('feed.edit.saved', { kind: 'visit', id }); setEditing(null); void load(); onEdited?.(); }} />
@@ -332,7 +330,7 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
   );
 }
 
-function toEditSeed(v: VisitRow, myCompletions: Completion[]): EditSeed {
+function toEditSeed(v: VisitRow): EditSeed {
   const fromRow = (fields: typeof VISIT_FIELDS, row: Record<string, unknown>, extras: Record<string, unknown>): FormValues => {
     const out: FormValues = {};
     for (const f of fields) {
@@ -352,7 +350,7 @@ function toEditSeed(v: VisitRow, myCompletions: Completion[]): EditSeed {
     coords: v.lat !== null && v.lng !== null ? { lat: v.lat, lng: v.lng } : null,
     dumplings: entries.map((e) => ({
       values: withBlur(fromRow(DUMPLING_FIELDS, e as unknown as Record<string, unknown>, e.extras ?? {}), e),
-      bingoPosition: myCompletions.find((c) => c.dumpling_entry_id === e.id)?.position ?? null,
+      replacesEntryId: e.id, // 011 D3: its bingo squares follow the edited row
     })),
   };
 }
@@ -491,7 +489,7 @@ function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pen
         {linked && <div className="help">with 🥟 {linked.e.name} at {linked.v.restaurant_name}</div>}
         {denied && (
           <div className="denied-tag">
-            ✗ Denied{board.excluded ? ' (whole board)' : linkedDenied && !c.excluded ? ' (its dumpling entry was denied)' : ''}
+            ✗ Denied{board.excluded ? ' (whole board)' : linkedDenied && !c.excluded ? ' (its dumpling no longer counts)' : ''}
             {mine && !board.excluded && <> · <a href="#bingo">resubmit on your board</a></>}
           </div>
         )}

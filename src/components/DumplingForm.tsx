@@ -1,6 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { DUMPLING_FIELDS, MAX_DUMPLINGS_PER_VISIT, VISIT_FIELDS } from '../config/fields';
-import type { BingoOption } from '../lib/bingo';
 import { debugLog } from '../lib/debug';
 import { usePinDrop } from '../lib/geo';
 import { blurKey, emptyValues, validate, type FormErrors, type FormValues } from '../lib/formModel';
@@ -12,8 +11,7 @@ import { FieldInput } from './FieldInput';
 type Coords = { lat: number; lng: number } | null;
 
 interface Row extends DumplingValues { rowId: string }
-const newRow = (bingoPosition: number | null = null): Row =>
-  ({ rowId: uuid(), values: emptyValues(DUMPLING_FIELDS), bingoPosition });
+const newRow = (): Row => ({ rowId: uuid(), values: emptyValues(DUMPLING_FIELDS), replacesEntryId: null });
 
 export interface EditSeed {
   visitId: string;
@@ -27,14 +25,12 @@ interface Props {
   playerId: string;
   disabled: boolean;
   disabledNote?: string;                                  // shown under the greyed-out Submit (e.g. game paused)
-  bingo: BingoOption[];                                   // empty if no locked board
-  preselect?: { position: number; nonce: number } | null; // "log a dumpling for this square"
   edit?: EditSeed;                                        // edit mode (any own visit, E1)
   onSubmitted: (visitId: string, summary: string) => void;
   onCancel?: () => void;
 }
 
-export function DumplingForm({ playerId, disabled, disabledNote, bingo, preselect, edit, onSubmitted, onCancel }: Props) {
+export function DumplingForm({ playerId, disabled, disabledNote, edit, onSubmitted, onCancel }: Props) {
   const [visit, setVisit] = useState<FormValues>(() => edit?.visit ?? emptyValues(VISIT_FIELDS));
   const [coords, setCoords] = useState<Coords>(edit?.coords ?? null);
   const geo = usePinDrop();
@@ -47,16 +43,6 @@ export function DumplingForm({ playerId, disabled, disabledNote, bingo, preselec
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [clientSubmissionId, setClientSubmissionId] = useState(uuid);
   const uploading = useSyncExternalStore(subscribeUploads, getUploadsInFlight);
-
-  // "Log a dumpling for this square" from the Bingo tab: attach to the first free row.
-  useEffect(() => {
-    if (!preselect) return;
-    setRows((rs) => {
-      const i = rs.findIndex((r) => r.bingoPosition === null);
-      if (i === -1) return [...rs, newRow(preselect.position)];
-      return rs.map((r, k) => (k === i ? { ...r, bingoPosition: preselect.position } : r));
-    });
-  }, [preselect]);
 
   const updateRow = (rowId: string, patch: Partial<Row>) =>
     setRows((rs) => rs.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)));
@@ -87,7 +73,7 @@ export function DumplingForm({ playerId, disabled, disabledNote, bingo, preselec
 
     setSubmitting(true);
     setSubmitError(null);
-    const input = { visit, coords, dumplings: rows.map(({ values, bingoPosition }) => ({ values, bingoPosition })) };
+    const input = { visit, coords, dumplings: rows.map(({ values, replacesEntryId }) => ({ values, replacesEntryId })) };
     try {
       const visitId = edit ? await editVisit(edit.visitId, input) : await submitVisit(input, clientSubmissionId);
       const total = rows.reduce((s, r) => s + Number(r.values.count), 0);
@@ -105,8 +91,6 @@ export function DumplingForm({ playerId, disabled, disabledNote, bingo, preselec
       setSubmitting(false);
     }
   };
-
-  const used = new Set(rows.map((r) => r.bingoPosition).filter((p): p is number => p !== null));
 
   return (
     <form onSubmit={handleSubmit} noValidate>
@@ -144,20 +128,6 @@ export function DumplingForm({ playerId, disabled, disabledNote, bingo, preselec
               blur={r.values[blurKey(f.key)] === true}
               onBlurChange={(b) => updateRow(r.rowId, { values: { ...r.values, [blurKey(f.key)]: b } })} />
           ))}
-          {bingo.length > 0 && (
-            <div className="field">
-              <label className="field-label" htmlFor={`${r.rowId}-bingo`}>🎯 Counts for a bingo square <span className="opt">(optional)</span></label>
-              <select id={`${r.rowId}-bingo`} value={r.bingoPosition ?? ''}
-                onChange={(e) => updateRow(r.rowId, { bingoPosition: e.target.value === '' ? null : Number(e.target.value) })}>
-                <option value="">None</option>
-                {bingo.map((o) => (
-                  <option key={o.position} value={o.position} disabled={used.has(o.position) && r.bingoPosition !== o.position}>
-                    {o.requires ? '🥟 ' : ''}#{o.number} {o.text.slice(0, 60)}{o.done ? ' ✓' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
         </section>
       ))}
 

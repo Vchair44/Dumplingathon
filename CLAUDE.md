@@ -22,7 +22,7 @@ Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; m
 ## Layout
 ```
 supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
-supabase/migrations/002..010     applied in order on prod (see "Deployed state"; 009 may run after 010)
+supabase/migrations/002..011     applied in order on prod (see "Deployed state"; 009 may run after 010)
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
 src/config/ranks.ts              "Stomach capacity" titles (passport list) + dumpling thresholds, shown in the feed
@@ -65,8 +65,10 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   approved device approves them. Lockout recovery: `update public.app_settings set admin_enrollment_open = true;`
   Shared admin login: Supabase user `admin@dumplingathon.com`; the page asks only for the password (never in code).
 - **Bingo:** 64 challenges, 4×4. Players pick 16 numbers (select / 🎲 random / 🔀 shuffle) and lock in; text is hidden
-  until locked; boards are immutable (trigger). `requires_dumpling` challenges complete only via a logged dumpling
-  (`bingo_position` on a dumpling entry); they count only while that entry counts. First-bingo and blackout times
+  until locked; boards are immutable (trigger). `requires_dumpling` challenges complete only by picking one of
+  the player's own counted posted dumplings on the Bingo tab (`bingo_mark_dumpling`, migration 011; one dumpling may
+  serve several squares). Posts never complete squares (`bingo_position` is ignored); editing a post carries squares
+  over via `replaces_entry_id`. A square counts only while its dumpling counts; denying a square never touches the dumpling. First-bingo and blackout times
   are computed by views (`bingo_standings`), so exclusions recompute both ways. Squares can carry a pin + address.
 - **Photos:** optional, shrunk on-device to ≤1600px JPEG (~300–700 KB), path `photos/<player_id>/<uuid>.jpg`.
   Submit waits for uploads; the DB verifies that the photo exists and belongs to the player.
@@ -93,6 +95,7 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   code push must happen together. Ask: "Did you run 006 and push v6?" before making changes that build on it.
 - 007 (photo thumbnails) + leaderboard tab were pushed 12/11; ask whether 007 ran.
 - 010 (scoring, UPDATE_scoring.md): run before pushing the code that reads `leaderboard.score`. Ask whether 010 ran.
+- 011 (bingo: pick a posted dumpling, UPDATE_bingo_pick.md): needs 009; run before pushing (new client calls `bingo_mark_dumpling`).
 - 008 (game window) + markdown + branding + test-site support: delivered in UPDATE_window_markdown_brand.md;
   008 and the push must go together. Ask whether 008 ran and whether the test site exists yet.
 - 009 (edit own posts, photo blur, banned words): UPDATE_edit_blur_clean.md. **Run 009 before pushing** the code
