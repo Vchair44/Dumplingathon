@@ -57,7 +57,7 @@ export default function App() {
         </div>
         <div className="title-row">
           <h1>🥟 Winni's Dumplingathon</h1>
-          <span className="total-banner" title="Scored dumplings, everyone combined (max 3 per restaurant per player)">
+          <span className="total-banner" title="Scored dumplings, everyone combined (max 3 per restaurant per player count; XP counts them all)">
             <span className="total-num">{total === null ? '…' : total.toLocaleString()}</span>
             <small>Dumplings {TOTAL_VERB}</small>
           </span>

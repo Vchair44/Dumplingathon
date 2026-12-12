@@ -254,6 +254,9 @@ async def main():
         await pg.locator('.lb-card.open .lb-rows li').first.click(); await pg.wait_for_timeout(700)
         print('7 board viewer:', await pg.locator('.sheet h2').inner_text(), await pg.locator('.sheet .sq').count())
         await pg.click('.sheet >> text=close')
+        exp_total = sum(11 if p_ is LONG else 12 - i for i, p_ in enumerate(players))
+        print('X1 header total = sum of SCORES:', (await pg.locator('.total-num').inner_text()).replace(',', '') == str(exp_total), '| chip (XP 30 of scale 30 -> top title):', (await pg.locator('.account-chip').inner_text()).replace('\n', ' | '),
+              '| rankbar nums are XP:', (await pg.locator('.rankbar-num').all_inner_texts())[:3])
         print('9 total banner:', (await pg.locator('.total-banner').inner_text()).replace('\n', ' '), '| verb ok:', (await pg.locator('.total-banner small').inner_text()).split(' ', 1)[1] in ['devoured', 'destroyed', 'demolished', 'decimated', 'defenestrated', 'downed'], '| rank bars:', await pg.locator('.rankbar').count(), '| first rank:', await pg.locator('.rankbar-num').first.inner_text())
         await pg.goto(BASE + '/#bingo'); await pg.wait_for_timeout(1000)
         await pg.locator('.sq').nth(1).click(); await pg.wait_for_timeout(300)

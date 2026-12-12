@@ -197,8 +197,10 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
     return m;
   }, [visits]);
   const nameOf = (id: string, fallback = '?') => names.get(id) ?? fallback;
-  // Dumpling rank: +1 per scored dumpling (max 3 per restaurant, migration 010); scale = max(30, top score).
-  const totals = useMemo(() => new Map((leaders ?? []).map((r) => [r.player_id, r.score])), [leaders]);
+  // Dumpling XP (X1): +1 per dumpling eaten, no per-restaurant cap; scale = max(30, top XP) (X2).
+  // The leaderboard SCORE (scored dumplings, max 3 per restaurant) is separate: see dumplingRows.
+  const totals = useMemo(() => new Map((leaders ?? []).map((r) => [r.player_id, r.total_dumplings])), [leaders]);
+  const scoreOf = (id: string) => (leaders ?? []).find((r) => r.player_id === id)?.score ?? 0;
   const rankMax = Math.max(RANK_SCALE_MIN, ...totals.values());
   const rankOf = (id: string): Rank => ({ value: totals.get(id) ?? 0, max: rankMax });
 
@@ -263,12 +265,12 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
       {person && (
         <section className="card person-card">
           <div className="card-head">
-            <strong>🥟 Score {rankOf(person).value} · {stomachTier(rankOf(person).value, rankMax).tier.name}</strong>
+            <strong>🥟 {rankOf(person).value} XP · {stomachTier(rankOf(person).value, rankMax).tier.name} · Score {scoreOf(person)}</strong>
             <button type="button" className="link" onClick={() => setPerson(null)}>← everyone</button>
           </div>
           <div className="rankbar-big"><span style={{ width: `${Math.min(100, (rankOf(person).value / rankMax) * 100)}%` }} /></div>
-          <div className="help">+1 per dumpling eaten, max 3 per restaurant (denied ones don't count). Full bar = {rankMax}: 30, or the leader's score if higher.</div>
-          {(() => { const t = stomachTier(rankOf(person).value, rankMax); return <div className="help tier-next">{t.next ? `${t.toNext} more to ${t.next.name}` : 'Top stomach capacity reached. Yes.'}</div>; })()}
+          <div className="help">Dumpling XP: +1 per dumpling eaten (denied ones don't count). Full bar = {rankMax}: 30, or the top eater's XP if higher. Score only counts 3 per restaurant.</div>
+          {(() => { const t = stomachTier(rankOf(person).value, rankMax); return <div className="help tier-next">{t.next ? `${t.toNext} XP more to ${t.next.name}` : 'Top stomach capacity reached. Yes.'}</div>; })()}
           <TierLadder value={rankOf(person).value} scale={rankMax} />
         </section>
       )}
@@ -341,11 +343,11 @@ function Avatar({ name }: { name: string }) {
 
 interface Rank { value: number; max: number }
 
-/** Player's dumpling rank: one step per counted dumpling, out of max(30, top player), plus their stomach-capacity title. */
+/** Player's dumpling XP: one step per counted dumpling eaten, out of max(30, top player's XP), plus their stomach-capacity title. */
 function RankBar({ value, max }: Rank) {
   const { tier } = stomachTier(value, max);
   return (
-    <span className="rankbar" title={`Score ${value} of ${max} · Stomach capacity: ${tier.name}`}>
+    <span className="rankbar" title={`Dumpling XP ${value} of ${max} · Stomach capacity: ${tier.name}`}>
       <span className="rankbar-track"><span className="rankbar-fill" style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></span>
       <span className="rankbar-num">🥟{value}</span>
       <span className="rank-tier">{tier.name}</span>
@@ -359,7 +361,7 @@ function TierLadder({ value, scale }: { value: number; scale: number }) {
   return (
     <details className="tier-ladder">
       <summary>Stomach capacity ranks</summary>
-      <p className="help">Scaled to a score of {scale}: {RANK_SCALE_MIN}, or the leader's score once someone passes it. Titles shift as the leader scores more.</p>
+      <p className="help">Scaled to {scale} XP: {RANK_SCALE_MIN}, or the top eater's XP once someone passes it. Titles shift as the top eater eats more.</p>
       <ol>
         {STOMACH_TIERS.map((t) => (
           <li key={t.name} className={t === tier ? 'on' : value >= tierMin(t, scale) ? 'done' : ''}><span>{t.name}</span><span className="help">{tierMin(t, scale)}+</span></li>

@@ -74,8 +74,10 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
 - Idempotent submits via `client_submission_id`.
 - **Scoring (migration 010):** score = counted dumplings, max 3 per restaurant per player (all visits; restaurant matched by
   `restaurant_key()` = lower/trim/collapse spaces). Views only: `visit_scores` (visit's share, oldest visit first) and
-  `leaderboard.score`. Leaderboard, rank bars, stomach titles, header chip ("N to level up") and header total all use score;
-  posts show eaten + "N scored". Client never computes scores (`src/lib/totals.ts` reads them).
+  `leaderboard.score`. The leaderboard ranking and the header total ("Dumplings destroyed") use score.
+  **Dumpling XP** = `leaderboard.total_dumplings` (every counted dumpling, no cap) drives rank bars, stomach titles and the
+  header chip ("N XP to level up"); title scale = max(30, top XP). Posts show eaten + "N scored".
+  Client never computes either number (`src/lib/totals.ts` reads them).
 
 ## Deployed state (verify with the user before assuming)
 - Prod DB has had schema.sql + migrations 002–005 applied, and the v5 code deployed (as of 12/11 night).

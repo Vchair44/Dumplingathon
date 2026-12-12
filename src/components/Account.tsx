@@ -8,9 +8,9 @@ export function AccountChip({ onOpen, level }: { onOpen: () => void; level: Leve
   if (!s) return <button type="button" className="account-chip signed-out" onClick={onOpen}>Sign in</button>;
   return (
     <button type="button" className="account-chip" onClick={onOpen}
-      title={level ? `Score ${level.score} · Stomach capacity: ${level.tier.name}` : undefined}>
+      title={level ? `Dumpling XP ${level.xp} · Score ${level.score} · Stomach capacity: ${level.tier.name}` : undefined}>
       <span className="chip-line"><span className="chip-name">👤 {s.nickname}</span>{level && <span className="rank-tier">{level.tier.name}</span>}</span>
-      {level && <span className="chip-next">{level.next ? `${level.toNext} to level up` : 'Max level'}</span>}
+      {level && <span className="chip-next">{level.next ? `${level.toNext} XP to level up` : 'Max level'}</span>}
     </button>
   );
 }
