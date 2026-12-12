@@ -233,8 +233,9 @@ select { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border
 /* ---- total banner / rank bar / devices ---- */
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 10px; }
 .title-row h1 { margin: 0 !important; font-size: 1.2rem; line-height: 1.2; }
-.total-banner { flex-shrink: 0; background: var(--accent); color: #fff; font-weight: 800; padding: 4px 10px; border-radius: 999px; font-variant-numeric: tabular-nums; }
-.total-banner small { font-weight: 600; opacity: 0.85; }
+.total-banner { flex-shrink: 0; display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; background: var(--accent); color: #fff; font-weight: 800; padding: 4px 12px 5px; border-radius: 14px; font-variant-numeric: tabular-nums; }
+.total-banner .total-num { font-size: 1.05rem; }
+.total-banner small { font-weight: 600; opacity: 0.9; font-size: 0.68rem; white-space: nowrap; }
 .rankbar { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
 .rankbar-track { width: 46px; height: 6px; background: var(--accent-soft); border-radius: 999px; overflow: hidden; }
 .rankbar-fill { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
@@ -319,7 +320,6 @@ select { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border
 .hero { text-align: center; }
 .hero-seal { width: min(62vw, 230px); height: auto; aspect-ratio: 1; display: block; margin: 4px auto 10px; filter: drop-shadow(0 3px 8px rgba(79, 18, 32, 0.3)); }
 .hero-caption { font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: 700; color: var(--seal-ink); font-size: 1.15rem; line-height: 1.25; margin: 0; }
-.hero-sub { margin: 4px 0 0; color: var(--muted); font-size: 0.85rem; }
 
 /* E1: test-site banner (only when VITE_SITE_LABEL is set) */
 .site-label { position: sticky; top: 0; z-index: 50; background: repeating-linear-gradient(45deg, #7c3aed, #7c3aed 12px, #6d28d9 12px, #6d28d9 24px); color: #fff; font-weight: 800; text-align: center; padding: 6px 10px; font-size: 0.85rem; border-radius: 0 0 10px 10px; margin: 0 0 8px; }

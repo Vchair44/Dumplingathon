@@ -454,7 +454,7 @@ function RulesAdmin({ app }: { app: AppState }) {
   return (
     <section className="card">
       <h2>📜 Dumpling submission rules</h2>
-      <p className="help">Shown on the Home tab and at the top of the Log tab. Inline markdown works: **bold**, *italics*, [link text](https://…).</p>
+      <p className="help">Shown on the Home tab and at the top of the Post tab. Inline markdown works: **bold**, *italics*, [link text](https://…).</p>
       <ol className="rule-edit">
         {rules.map((r, i) => (
           <li key={i}>
@@ -533,7 +533,7 @@ function ChallengeEditor() {
       </div>
       <p className="help">
         {active} active {active < 16 && <strong className="error">(boards need at least 16!)</strong>}. New boards draw from
-        active challenges. Locked boards keep their numbers, but text edits show up on them live. Tick 🥟 for challenges that must be completed by logging a dumpling. Inline markdown works: **bold**, *italics*, [link text](https://…).
+        active challenges. Locked boards keep their numbers, but text edits show up on them live. Tick 🥟 for challenges that must be completed by posting a dumpling. Inline markdown works: **bold**, *italics*, [link text](https://…).
       </p>
       {open && rows && (
         <>
@@ -550,7 +550,7 @@ function ChallengeEditor() {
                       onClick={() => void update(r.number, { text: val.trim() })}>Save</button>}
                     <label className="check small"><input type="checkbox" checked={r.active} disabled={busy === r.number}
                       onChange={(e) => void update(r.number, { active: e.target.checked })} /> active</label>
-                    <label className="check small" title="Completed by logging a dumpling for it"><input type="checkbox" checked={r.requires_dumpling} disabled={busy === r.number}
+                    <label className="check small" title="Completed by posting a dumpling for it"><input type="checkbox" checked={r.requires_dumpling} disabled={busy === r.number}
                       onChange={(e) => void update(r.number, { requires_dumpling: e.target.checked })} /> 🥟 needs dumpling</label>
                   </div>
                 </li>

@@ -166,7 +166,7 @@ function PlayBoard({ my, app, playerId, onLogForSquare }: { my: MyBingo; app: Ap
         </div>
         <BingoGrid numbers={board.numbers} completions={my.completions} challenges={my.challenges} onTap={app.live ? setOpen : undefined} />
         <p className="help">
-          {app.live ? 'Tap a square to see it and mark it done. 🥟 squares are completed by logging a dumpling.' : 'Squares unlock when the game is live.'}
+          {app.live ? 'Tap a square to see it and mark it done. 🥟 squares are completed by posting a dumpling.' : 'Squares unlock when the game is live.'}
         </p>
       </section>
 
@@ -269,8 +269,8 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
 
         {!done && (challenge.requires_dumpling ? (
           <>
-            <p className="help">🥟 This challenge is completed by logging a dumpling for it.</p>
-            <button type="button" className="primary wide" onClick={onLog}>🥟 Log a dumpling for this square</button>
+            <p className="help">🥟 This challenge is completed by posting a dumpling for it.</p>
+            <button type="button" className="primary wide" onClick={onLog}>🥟 Post a dumpling for this square</button>
           </>
         ) : markForm)}
 

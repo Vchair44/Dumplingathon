@@ -14,6 +14,12 @@ import { useSession } from './lib/session';
 import { configError, SITE_LABEL } from './lib/supabase';
 import { useSiteTotal } from './lib/totals';
 
+// Header counter verb: picked once per page load (module scope), so it changes on reload
+// but never flickers while the total updates live.
+const TOTAL_VERBS = ['devoured', 'destroyed', 'demolished', 'decimated', 'defenestrated', 'downed'];
+const TOTAL_VERB = TOTAL_VERBS[Math.floor(Math.random() * TOTAL_VERBS.length)];
+debugLog('header.verb', { verb: TOTAL_VERB });
+
 export default function App() {
   const route = useRoute();
   const app = useAppState();
@@ -50,11 +56,14 @@ export default function App() {
         </div>
         <div className="title-row">
           <h1>🥟 Winni's Dumplingathon</h1>
-          <span className="total-banner" title="Dumplings eaten by everyone">{total === null ? '…' : total.toLocaleString()} <small>eaten</small></span>
+          <span className="total-banner" title="Dumplings eaten by everyone">
+            <span className="total-num">{total === null ? '…' : total.toLocaleString()}</span>
+            <small>Dumplings {TOTAL_VERB}</small>
+          </span>
         </div>
         <nav className="tabs">
           <a href="#home" className={route === 'home' ? 'on' : ''}>🏠 Home</a>
-          <a href="#log" className={route === 'log' ? 'on' : ''}>🥟 Log</a>
+          <a href="#log" className={route === 'log' ? 'on' : ''}>🥟 Post</a>
           <a href="#bingo" className={route === 'bingo' ? 'on' : ''}>🎯 Bingo</a>
           <a href="#board" className={route === 'board' ? 'on' : ''}>🏆 Leaderboard</a>
         </nav>
@@ -68,7 +77,7 @@ export default function App() {
         <>
           {app.settings && <RulesCard rules={app.settings.dumpling_rules} collapsible />}
           {!app.live && <FrozenNotice app={app} />}
-          {app.live && !session && <SignInPrompt onOpen={() => setAccountOpen(true)} what="log dumplings" />}
+          {app.live && !session && <SignInPrompt onOpen={() => setAccountOpen(true)} what="post dumplings" />}
         </>
       )}
 

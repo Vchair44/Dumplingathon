@@ -46,12 +46,11 @@ export function Home({ app }: { app: AppState }) {
         <img className="hero-seal" src="/ida-seal.webp" width={230} height={230}
           alt="Seal of the Intraplanetary Dumpling Alliance: a soup dumpling inside a fret ring, motto 'Omnia amore involuta · Fiant offae · Amor omnibus involutus'" />
         <p className="hero-caption">Intraplanetary Dumpling Alliance</p>
-        <p className="hero-sub">Winni's Dumplingathon</p>
       </Framed>
       <section className={`card status-card ${app.live ? 'is-live' : 'is-frozen'}`}>
         <div className="status-line">{app.live ? '🟢 The game is LIVE' : gameOver(app) ? '🏁 The Dumplingathon is over' : '❄️ The game is not open yet'}</div>
         <Countdown app={app} big />
-        {app.live && <p><a href="#log">Log dumplings →</a> · <a href="#bingo">Play bingo →</a></p>}
+        {app.live && <p><a href="#log">Post dumplings →</a> · <a href="#bingo">Play bingo →</a></p>}
       </section>
       {s.home_blurb.trim() && <section className="card"><Md text={s.home_blurb} className="blurb" /></section>}
       <RulesCard rules={s.dumpling_rules} />
