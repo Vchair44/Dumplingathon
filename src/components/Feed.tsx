@@ -10,7 +10,7 @@ import { BoardViewer, PinLine } from './Bingo';
 import { DumplingForm, type EditSeed } from './DumplingForm';
 import { Photo } from './Photo';
 import { Md } from './Md';
-import { STOMACH_TIERS, stomachTier } from '../config/ranks';
+import { RANK_SCALE_MIN, STOMACH_TIERS, stomachTier, tierMin } from '../config/ranks';
 
 const FEED_LIMIT = 60;
 const FEED_TABLES = ['restaurant_visits', 'dumpling_entries', 'bingo_completions', 'bingo_boards', 'bingo_challenges', 'players'];
@@ -196,7 +196,7 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
   const nameOf = (id: string, fallback = '?') => names.get(id) ?? fallback;
   // Dumpling rank: +1 per counted dumpling; scale = max(30, top player's total).
   const totals = useMemo(() => new Map((leaders ?? []).map((r) => [r.player_id, r.total_dumplings])), [leaders]);
-  const rankMax = Math.max(30, ...totals.values());
+  const rankMax = Math.max(RANK_SCALE_MIN, ...totals.values());
   const rankOf = (id: string): Rank => ({ value: totals.get(id) ?? 0, max: rankMax });
 
   // ---- leaderboards
@@ -269,13 +269,13 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
       {person && (
         <section className="card person-card">
           <div className="card-head">
-            <strong>🥟 Dumpling rank {rankOf(person).value} · {stomachTier(rankOf(person).value).tier.name}</strong>
+            <strong>🥟 Dumpling rank {rankOf(person).value} · {stomachTier(rankOf(person).value, rankMax).tier.name}</strong>
             <button type="button" className="link" onClick={() => setPerson(null)}>← everyone</button>
           </div>
           <div className="rankbar-big"><span style={{ width: `${Math.min(100, (rankOf(person).value / rankMax) * 100)}%` }} /></div>
           <div className="help">+1 for every dumpling eaten (denied ones don't count). Full bar = {rankMax}: 30, or the leader's count if higher.</div>
-          {(() => { const t = stomachTier(rankOf(person).value); return <div className="help tier-next">{t.next ? `${t.toNext} more to ${t.next.name}` : 'Top stomach capacity reached. Yes.'}</div>; })()}
-          <TierLadder value={rankOf(person).value} />
+          {(() => { const t = stomachTier(rankOf(person).value, rankMax); return <div className="help tier-next">{t.next ? `${t.toNext} more to ${t.next.name}` : 'Top stomach capacity reached. Yes.'}</div>; })()}
+          <TierLadder value={rankOf(person).value} scale={rankMax} />
         </section>
       )}
       <div className="feed-filters">
@@ -349,7 +349,7 @@ interface Rank { value: number; max: number }
 
 /** Player's dumpling rank: one step per counted dumpling, out of max(30, top player), plus their stomach-capacity title. */
 function RankBar({ value, max }: Rank) {
-  const { tier } = stomachTier(value);
+  const { tier } = stomachTier(value, max);
   return (
     <span className="rankbar" title={`Dumpling rank ${value} of ${max} · Stomach capacity: ${tier.name}`}>
       <span className="rankbar-track"><span className="rankbar-fill" style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></span>
@@ -360,14 +360,15 @@ function RankBar({ value, max }: Rank) {
 }
 
 /** The whole stomach-capacity ladder, with the player's current title highlighted. */
-function TierLadder({ value }: { value: number }) {
-  const { tier } = stomachTier(value);
+function TierLadder({ value, scale }: { value: number; scale: number }) {
+  const { tier } = stomachTier(value, scale);
   return (
     <details className="tier-ladder">
       <summary>Stomach capacity ranks</summary>
+      <p className="help">Scaled to {scale} dumplings: {RANK_SCALE_MIN}, or the leader's count once someone passes it. Titles shift as the leader eats more.</p>
       <ol>
         {STOMACH_TIERS.map((t) => (
-          <li key={t.name} className={t === tier ? 'on' : value >= t.min ? 'done' : ''}><span>{t.name}</span><span className="help">{t.min}+</span></li>
+          <li key={t.name} className={t === tier ? 'on' : value >= tierMin(t, scale) ? 'done' : ''}><span>{t.name}</span><span className="help">{tierMin(t, scale)}+</span></li>
         ))}
       </ol>
     </details>
