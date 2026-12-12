@@ -3,9 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { debugLog } from '../lib/debug';
 import { useLiveRefresh } from '../lib/live';
 import { ADMIN_DEVICE_KEY, supabase } from '../lib/supabase';
-import { Photo } from './Photo';
-import { Feed, LiveDot } from './Feed';
-import { clock, COMPLETION_COLS, loadChallenges, type Challenge, type Completion } from '../lib/bingo';
+import { Feed } from './Feed';
 import { formatWhen, type AppSettings, type AppState } from '../lib/appState';
 import { Countdown } from './Home';
 import { Md, MD_HINT } from './Md';
@@ -192,8 +190,8 @@ function AdminTabs({ email, app }: { email: string; app: AppState }) {
         ))}
       </div>
       {tab === 'home' && <><HomeAdmin app={app} /><PlayersAdmin /><DevicesAdmin app={app} /></>}
-      {tab === 'feed' && <Feed playerId={null} admin />}
-      {tab === 'bingo' && <><ChallengeEditor /><BingoAdmin /></>}
+      {tab === 'feed' && <><p className="help">Every post, newest first. Everything counts until you tap ✗ Deny; ✓ Approve undoes it.</p><Feed playerId={null} admin /></>}
+      {tab === 'bingo' && <ChallengeEditor />}
       {tab === 'submission' && <RulesAdmin app={app} />}
     </>
   );
@@ -569,94 +567,6 @@ function ChallengeEditor() {
   );
 }
 
-/** Shared toggle with the A0 "exactly one row changed" check. */
-async function setExcluded(table: string, id: string, next: boolean): Promise<string | null> {
-  const { data, error } = await supabase!.from(table).update({ excluded: next }).eq('id', id).select('id, excluded');
-  debugLog('admin.toggle', { table, id, next, rows: data?.length, error: error?.message });
-  if (error) return error.message;
-  if (data?.length !== 1) return `Update affected ${data?.length ?? 0} rows (expected 1). Are you still an admin?`;
-  return null;
-}
-
-interface AdminBoard {
-  id: string;
-  numbers: number[];
-  excluded: boolean;
-  created_at: string;
-  players: { nickname: string } | null;
-  bingo_completions: Completion[];
-}
-
-function BingoAdmin() {
-  const [boards, setBoards] = useState<AdminBoard[] | null>(null);
-  const [challenges, setChallenges] = useState<Map<number, Challenge>>(new Map());
-  const [filter, setFilter] = useState('');
-  const [pending, setPending] = useState<Set<string>>(new Set());
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    const [b, ch] = await Promise.all([
-      supabase!.from('bingo_boards')
-        .select(`id, numbers, excluded, created_at, players(nickname), bingo_completions(${COMPLETION_COLS})`)
-        .order('created_at', { ascending: true }),
-      loadChallenges(),
-    ]);
-    if (b.error) { setError(b.error.message); throw new Error(b.error.message); }
-    setBoards(b.data as unknown as AdminBoard[]);
-    setChallenges(ch);
-  }, []);
-  const status = useLiveRefresh(load, 'bingoadmin', ['bingo_boards', 'bingo_completions', 'bingo_challenges']);
-
-  const toggle = async (table: string, id: string, next: boolean) => {
-    setPending((p) => new Set(p).add(id));
-    setError(await setExcluded(table, id, next));
-    await load().catch(() => {});
-    setPending((p) => { const n = new Set(p); n.delete(id); return n; });
-  };
-
-  const q = filter.trim().toLowerCase();
-  const shown = (boards ?? []).filter((b) => !q || (b.players?.nickname ?? '').toLowerCase().includes(q));
-
-  return (
-    <>
-      <section className="card">
-        <div className="card-head"><h2>Bingo boards</h2><LiveDot status={status} /></div>
-        <input type="search" placeholder="Filter by player" value={filter} onChange={(e) => setFilter(e.target.value)} />
-      </section>
-      {error && <div className="banner error-banner">{error}</div>}
-      {boards === null ? <p className="help">Loading…</p> : shown.map((b) => {
-        const marks = (b.bingo_completions ?? []).filter((c) => !c.retracted).sort((x, y) => y.completed_at.localeCompare(x.completed_at));
-        return (
-          <article key={b.id} className={`card admin-visit ${b.excluded ? 'is-excluded' : ''}`}>
-            <div className="card-head">
-              <div><strong>{b.players?.nickname ?? '?'}</strong> <span className="help">· {marks.filter((c) => !c.excluded).length}/16 counted</span></div>
-              <ToggleBtn excluded={b.excluded} busy={pending.has(b.id)} onClick={() => void toggle('bingo_boards', b.id, !b.excluded)} />
-            </div>
-            {b.excluded && <div className="help">Whole board denied: nothing on it counts.</div>}
-            {marks.length === 0 ? <p className="help">No squares marked yet.</p> : (
-              <ul className="feed-entries">
-                {marks.map((c) => {
-                  const n = b.numbers[c.position];
-                  return (
-                    <li key={c.id} className={c.excluded ? 'is-excluded' : ''}>
-                      {c.photo_path ? <Photo path={c.photo_path} /> : <div className="no-photo">🎯</div>}
-                      <div className="grow">
-                        <div><strong>#{n}</strong> <Md text={challenges.get(n)?.text ?? ''} inline /></div>
-                        <div className="help">{clock(c.completed_at)}{c.note ? ` · ${c.note}` : ''}</div>
-                      </div>
-                      <ToggleBtn excluded={c.excluded} busy={pending.has(c.id)} onClick={() => void toggle('bingo_completions', c.id, !c.excluded)} />
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </article>
-        );
-      })}
-    </>
-  );
-}
-
 function Login() {
   // Password only: everyone signs in to the one shared host account (ADMIN_EMAIL). Supabase Auth still needs
   // an email, so it's fixed here; it isn't secret. Access also requires an approved device (see DevicesAdmin).
@@ -687,10 +597,3 @@ function Login() {
   );
 }
 
-function ToggleBtn({ excluded, busy, onClick }: { excluded: boolean; busy: boolean; onClick: () => void }) {
-  return (
-    <button type="button" className={`toggle ${excluded ? 'off' : 'on'}`} disabled={busy} onClick={onClick}>
-      {busy ? '…' : excluded ? '✗ Denied' : '✓ Approved'}
-    </button>
-  );
-}

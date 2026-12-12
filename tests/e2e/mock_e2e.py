@@ -1,4 +1,5 @@
-import asyncio, json, re, datetime as dt, base64, urllib.parse as up, zlib, struct
+import asyncio, json, re, datetime as dt, base64, urllib.parse as up, zlib, struct, os
+BASE = 'http://localhost:%s' % os.environ.get('E2E_PORT', '4173')  # parallel runs (e.g. a forked session) use different ports
 def png(w, h):  # solid-colour PNG, decodable by Chromium (photo upload + served images)
     ch = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
     raw = b''.join(b'\x00' + bytes([200, 120, 60]) * w for _ in range(h))
@@ -119,7 +120,7 @@ async def main():
         await pg.route(re.compile(r'.*/storage/v1/.*'), storage)
         await pg.route(re.compile(r'.*/rest/v1/.*'), rest); await pg.route(re.compile(r'.*/auth/v1/token.*'), auth)
         await pg.route(re.compile(r'.*/realtime/.*'), lambda r: r.abort()); await pg.route(re.compile(r'.*nominatim.*'), lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'category': 'amenity', 'name': 'Dumpling House', 'address': {'house_number': '1', 'road': 'Market St', 'city': 'San Francisco'}})))
-        await pg.goto('http://localhost:4173/'); await pg.wait_for_timeout(1200)
+        await pg.goto(BASE + '/'); await pg.wait_for_timeout(1200)
         print('1 frozen header:', await pg.locator('.header-count').inner_text(), '| title:', (await pg.title())[:30], '| chip:', await pg.locator('.account-chip').inner_text())
         print('  blurb link:', await pg.locator('.blurb a').first.get_attribute('href'), '| md bold:', await pg.locator('.blurb strong').inner_text(), '| line break kept:', await pg.locator('.blurb br').count() >= 1)
         print('K1 raw html rendered as element:', await pg.locator('.blurb b').count(), '| javascript: link hrefs:', [h for h in await pg.locator('.blurb a').evaluate_all('es => es.map(e => e.getAttribute("href"))') if h and h.startswith('javascript')], '| rule md:', await pg.locator('.rules em').inner_text())
@@ -128,7 +129,7 @@ async def main():
         print('   tabs:', await pg.locator('.tabs a').all_inner_texts(), '| hero subtitle gone:', await pg.locator('.hero-sub').count() == 0, '| hero text:', await pg.locator('.hero').inner_text())
         await pg.screenshot(path='tests/e2e/shots/home_hero.png', full_page=True)
         S['frozen'] = False; S['open_at'] = None
-        await pg.goto('http://localhost:4173/#log'); await pg.wait_for_timeout(1800)
+        await pg.goto(BASE + '/#log'); await pg.wait_for_timeout(1800)
         print('2 log prompt:', await pg.locator('text=Pick a nickname to post dumplings').count())
         await pg.click('text=Choose nickname'); await pg.fill('#acc-nick', 'Tess'); await pg.fill('#acc-pin', '1234'); await pg.click('button:has-text("Play")'); await pg.wait_for_timeout(500)
         print('  confirm shown:', await pg.locator('text=Create "Tess"').count())
@@ -137,7 +138,7 @@ async def main():
         labels = await pg.locator('form .card').nth(1).locator('.field-label').all_inner_texts()
         print('  dumpling field order:', [l.split('(')[0].strip() for l in labels[:3]], '| restaurant h2 gone:', await pg.locator('form h2').count() == 0)
         print('  notes placeholder:', (await pg.locator('form .card').nth(1).locator('textarea').get_attribute('placeholder'))[:30])
-        await pg.goto('http://localhost:4173/#bingo'); await pg.wait_for_timeout(900)
+        await pg.goto(BASE + '/#bingo'); await pg.wait_for_timeout(900)
         for n in ['7', '12', '33']: await pg.locator('.num', has_text=re.compile(f'^{n}$')).click()
         await pg.click('text=🎲 Random'); await pg.click('text=🔀 Shuffle'); await pg.wait_for_timeout(200)
         print('3 picks:', await pg.locator('.num.on').count(), '| hidden preview text:', await pg.locator('.sq-text').count())
@@ -164,7 +165,7 @@ async def main():
         print('  submit args:', sv['p_visit']['restaurant_name'], sv['p_dumplings'][0].get('bingo_position'), sv['p_dumplings'][0]['final_rating'], '| success banner:', await pg.locator('.ok-banner').count())
         print('   submitted photo_path is the full (not _t):', sv['p_dumplings'][0].get('photo_path'), sv['p_dumplings'][0].get('photo_path') in up_paths and '_t' not in sv['p_dumplings'][0].get('photo_path'))
         store['gets'].clear()
-        await pg.goto('http://localhost:4173/#board'); await pg.wait_for_timeout(1200)
+        await pg.goto(BASE + '/#board'); await pg.wait_for_timeout(1200)
         vimg = pg.locator('.post', has_text='Kirin').locator('img.feed-photo'); eimg = pg.locator('.post', has_text='Kirin').locator('.feed-entries img').first
         await vimg.scroll_into_view_if_needed(); await pg.wait_for_timeout(500)
         print('T1 visit img src thumb:', (await vimg.get_attribute('src')).endswith('_t.jpg'), '| link to full:', (await pg.locator('.post', has_text='Kirin').locator('a:has(img.feed-photo)').get_attribute('href')).endswith('5555.jpg'))
@@ -183,7 +184,15 @@ async def main():
         print('  expand dumplings: open:', await pg.locator('.lb-card.open').get_attribute('data-board'), '| rows:', await pg.locator('.lb-card.open .lb-rows li').count(),
               '| head:', await pg.locator('.lb-card.open .lb-th').inner_text(), '| first:', (await pg.locator('.lb-card.open .lb-rows li').first.inner_text()).replace('\n', ' '),
               '| bingo still collapsed rows:', await bc.locator('li').count(), '| full width:', round((await pg.locator('.lb-card.open').bounding_box())['width']))
+        ALIGN = '''() => { const o = document.querySelector('.lb-card.open'); const h = [...o.querySelectorAll('.lb-th .num-col')].map(e => Math.round(e.getBoundingClientRect().right));
+            const r = [...o.querySelectorAll('.lb-rows li')[0].querySelectorAll('.num-col')].map(e => Math.round(e.getBoundingClientRect().right));
+            return {cols: [...o.querySelectorAll('.lb-th .num-col')].map(e => e.textContent), maxOff: Math.max(...h.map((x, i) => Math.abs(x - r[i]))), overflow: o.scrollWidth > o.clientWidth}; }'''
+        print('M1 390 header/value alignment:', await pg.evaluate(ALIGN))
         await pg.screenshot(path='tests/e2e/shots/lb_expanded_dumplings.png')
+        await pg.set_viewport_size({'width': 360, 'height': 844}); await pg.wait_for_timeout(200)
+        print('M1 360 header/value alignment:', await pg.evaluate(ALIGN))
+        await pg.screenshot(path='tests/e2e/shots/lb_expanded_dumplings_360.png')
+        await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(200)
         await pg.click('.lb-card.open button:has-text("Most unique")'); await pg.wait_for_timeout(200)
         print('  unique sort first:', (await pg.locator('.lb-card.open .lb-rows li').first.inner_text()).replace('\n', ' '))
         await pg.click('.lb-card.open button:has-text("Most eaten")')
@@ -220,17 +229,17 @@ async def main():
         print('7 board viewer:', await pg.locator('.sheet h2').inner_text(), await pg.locator('.sheet .sq').count())
         await pg.click('.sheet >> text=close')
         print('9 total banner:', (await pg.locator('.total-banner').inner_text()).replace('\n', ' '), '| verb ok:', (await pg.locator('.total-banner small').inner_text()).split(' ', 1)[1] in ['devoured', 'destroyed', 'demolished', 'decimated', 'defenestrated', 'downed'], '| rank bars:', await pg.locator('.rankbar').count(), '| first rank:', await pg.locator('.rankbar-num').first.inner_text())
-        await pg.goto('http://localhost:4173/#bingo'); await pg.wait_for_timeout(1000)
+        await pg.goto(BASE + '/#bingo'); await pg.wait_for_timeout(1000)
         await pg.locator('.sq').nth(1).click(); await pg.wait_for_timeout(300)
         await pg.click('text=📍 Drop a pin here'); await pg.wait_for_timeout(1200)
         print('10 pin status:', await pg.locator('.sheet .help').filter(has_text='📍').first.inner_text())
         await pg.click('text=Mark complete ✓'); await pg.wait_for_timeout(800)
         bm = [a for f, a in calls if f == 'bingo_mark'][-1]
         print('   bingo_mark pin:', bm['p_lat'], bm['p_lng'], bm['p_location'])
-        await pg.goto('http://localhost:4173/#board'); await pg.wait_for_timeout(1200)
+        await pg.goto(BASE + '/#board'); await pg.wait_for_timeout(1200)
         print('   feed pin line:', await pg.locator('.post .pin-line').first.inner_text())
         PHASE['p'] = 'admin'
-        await pg.goto('http://localhost:4173/admin'); await pg.wait_for_timeout(700)
+        await pg.goto(BASE + '/admin'); await pg.wait_for_timeout(700)
         print('L1 login: email inputs:', await pg.locator('form input[type=email]').count(), '| other-account link:', await pg.locator('text=/different account/').count(), '| password field:', await pg.locator('#ap').count())
         await pg.screenshot(path='tests/e2e/shots/admin_login.png')
         await pg.fill('#ap', 'x'); await pg.click('button[type=submit]'); await pg.wait_for_timeout(1200)
@@ -258,13 +267,14 @@ async def main():
         print('   freeze patch:', [a for f, a in calls if f == 'PATCH app_settings'][-1])
         await pg.screenshot(path='tests/e2e/shots/admin_schedule.png', full_page=True)
         await pg.click('text=📰 Feed'); await pg.wait_for_timeout(1000)
-        print('8 admin deny btns:', await pg.locator('text=✗ Deny').count(), '| undo btns:', await pg.locator('text=↩ Undo deny').count())
+        print('8 admin deny btns:', await pg.locator('button:has-text("✗ Deny")').count(), '| approve btns:', await pg.locator('button:has-text("✓ Approve")').count(), '| leaderboards in admin feed:', await pg.locator('.lb-grid').count())
         await pg.locator('text=✗ Deny').first.click(); await pg.wait_for_timeout(500)
         print('  patch:', [c for c in calls if c[0].startswith('PATCH')][-1])
         await pg.click('text=🏠 Home'); await pg.wait_for_timeout(500); await pg.click('text=manage'); await pg.wait_for_timeout(500)
         print('  players listed:', await pg.locator('.player-list li').count())
         n0 = len(calls); await pg.click('.seg-4 >> text=🎯 Bingo'); await pg.wait_for_timeout(3000)
         print('  pageerrors so far:', errs[-2:]); print('  admin bingo requests in 3s:', len(calls) - n0, '| edit btn:', await pg.locator('.card-head button.link').all_inner_texts())
+        print('  admin bingo tab: board review gone:', await pg.locator('text=/whole board/i').count() == 0, '| cards:', await pg.locator('.card h2').all_inner_texts())
         await pg.screenshot(path='tests/e2e/shots/v5_admin_bingo.png')
         await pg.locator('.card-head button.link', has_text='edit').click(); await pg.wait_for_timeout(500)
         print('  needs-dumpling toggles:', await pg.locator('text=🥟 needs dumpling').count())

@@ -84,7 +84,8 @@ function LeaderCard({ board, title, rows, cols, open, onToggle, loading, empty, 
       </section>
     );
   }
-  const grid = { gridTemplateColumns: `2em minmax(0, 1fr) ${cols.map((c) => c.width).join(' ')}` };
+  // rem, not em: the header row uses a smaller font, and em widths would shrink its columns out of line.
+  const grid = { gridTemplateColumns: `2rem minmax(0, 1fr) ${cols.map((c) => c.width).join(' ')}` };
   return (
     <section className="card lb-card open" data-board={board}>
       <button type="button" className="lb-head" aria-expanded onClick={onToggle}>
@@ -208,7 +209,7 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
       const score = dSort === 'total' ? r.total_dumplings : r.unique_dumplings;
       return {
         key: r.player_id, name: r.nickname, me: r.player_id === playerId, onClick: () => showPerson(r.player_id),
-        sort: [-score], short: String(score), cells: [String(r.total_dumplings), String(r.unique_dumplings), String(r.visits)],
+        sort: [-score], short: String(score), cells: [String(r.total_dumplings), String(r.unique_dumplings)],
       };
     })
     .sort((a, b) => a.sort[0] - b.sort[0] || a.name.localeCompare(b.name));
@@ -247,10 +248,11 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
     <>
       {error && <div className="banner error-banner">Couldn't load: {error}</div>}
 
-      <div className={`lb-grid ${openBoard ? 'has-open' : ''}`}>
+      {/* Admin view = moderation only: just the posts, no leaderboards. */}
+      {!admin && <div className={`lb-grid ${openBoard ? 'has-open' : ''}`}>
         <LeaderCard board="dumplings" title="🥟 Dumplings" rows={dumplingRows} open={openBoard === 'dumplings'} onToggle={() => toggleBoard('dumplings')}
           loading={leaders === null} empty="No dumplings yet. Be the first!" hint="Tap a player to see their posts."
-          cols={[{ label: 'Eaten', width: '3.4em' }, { label: 'Unique', width: '3.6em' }, { label: 'Visits', width: '3.4em' }]}
+          cols={[{ label: 'Eaten', width: '3.6rem' }, { label: 'Unique', width: '3.8rem' }]}
           controls={(
             <div className="seg">
               <button type="button" className={tab === 'total' ? 'on' : ''} onClick={() => setTab('total')}>Most eaten</button>
@@ -259,8 +261,8 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
           )} />
         <LeaderCard board="bingo" title="🎯 Bingo" rows={bingoRows} open={openBoard === 'bingo'} onToggle={() => toggleBoard('bingo')}
           empty="No bingo squares yet." hint="Tap a player to see their board."
-          cols={[{ label: 'Bingos', width: '3.6em' }, { label: 'Squares', width: '4.2em' }]} />
-      </div>
+          cols={[{ label: 'Bingos', width: '3.8rem' }, { label: 'Squares', width: '4.4rem' }]} />
+      </div>}
 
       <div className="feed-title">
         <h2 className="section-title">{person ? `${nameOf(person)}'s feed` : 'Feed'}</h2>
@@ -378,7 +380,7 @@ function TierLadder({ value, scale }: { value: number; scale: number }) {
 function DenyBtn({ denied, busy, onClick }: { denied: boolean; busy: boolean; onClick: () => void }) {
   return (
     <button type="button" className={`toggle ${denied ? 'off' : 'on'}`} disabled={busy} onClick={onClick}>
-      {busy ? '…' : denied ? '↩ Undo deny' : '✗ Deny'}
+      {busy ? '…' : denied ? '✓ Approve' : '✗ Deny'}
     </button>
   );
 }
@@ -455,7 +457,10 @@ function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pen
       <div className="post-body">
         <div className="post-head">
           <button type="button" className="name-btn" onClick={onPerson}>{name}</button> <RankBar {...rank} /> <span className="help">· {timeAgo(c.completed_at)}</span>
-          {admin && <DenyBtn denied={c.excluded} busy={pending.has(c.id)} onClick={() => onDeny('bingo_completions', c.id, !c.excluded)} />}
+          {/* Whole-board denial is no longer offered; a board denied earlier can still be approved from any of its squares. */}
+          {admin && (board.excluded
+            ? <DenyBtn denied busy={pending.has(board.board_id)} onClick={() => onDeny('bingo_boards', board.board_id, false)} />
+            : <DenyBtn denied={c.excluded} busy={pending.has(c.id)} onClick={() => onDeny('bingo_completions', c.id, !c.excluded)} />)}
         </div>
         <div className="post-text strike">🎯 completed bingo <strong>#{n}</strong>: <Md text={challenges.get(n)?.text ?? ''} inline /></div>
         {linked && <div className="help">with 🥟 {linked.e.name} at {linked.v.restaurant_name}</div>}

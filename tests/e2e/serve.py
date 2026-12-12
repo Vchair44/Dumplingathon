@@ -8,4 +8,4 @@ class H(http.server.SimpleHTTPRequestHandler):
         if s.path.split('?')[0].rstrip('/') == '/admin': s.path = '/index.html'
         return super().do_GET()
     def log_message(s, *a): pass
-http.server.ThreadingHTTPServer(('127.0.0.1', 4173), H).serve_forever()
+http.server.ThreadingHTTPServer(('127.0.0.1', int(os.environ.get('E2E_PORT', '4173'))), H).serve_forever()
