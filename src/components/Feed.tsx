@@ -269,8 +269,7 @@ export function Feed({ playerId, admin, onEdited }: {
             <strong>🥟 {rankOf(person).value} XP · {stomachTier(rankOf(person).value, rankMax).tier.name} · Score {scoreOf(person)}</strong>
             <button type="button" className="link" onClick={() => setPerson(null)}>← everyone</button>
           </div>
-          <div className="rankbar-big"><span style={{ width: `${Math.min(100, (rankOf(person).value / rankMax) * 100)}%` }} /></div>
-          <div className="help">Dumpling XP: +1 per dumpling eaten (denied ones don't count). Full bar = {rankMax}: 30, or the top eater's XP if higher. Score only counts 3 per restaurant.</div>
+          <div className="help">Dumpling XP: +1 per dumpling eaten (denied ones don't count). Titles scale to {rankMax}: 30, or the top eater's XP if higher. Score only counts 3 per restaurant.</div>
           {(() => { const t = stomachTier(rankOf(person).value, rankMax); return <div className="help tier-next">{t.next ? `${t.toNext} XP more to ${t.next.name}` : 'Top stomach capacity reached. Yes.'}</div>; })()}
           <TierLadder value={rankOf(person).value} scale={rankMax} />
         </section>
@@ -364,13 +363,13 @@ function Avatar({ name }: { name: string }) {
 interface Rank { value: number; max: number }
 
 /** Player's dumpling XP: one step per counted dumpling eaten, out of max(30, top player's XP), plus their stomach-capacity title. */
+/** Feed: the player's stomach-capacity title and total dumplings eaten (no XP bar; the bar lives in the header chip). */
 function RankBar({ value, max }: Rank) {
   const { tier } = stomachTier(value, max);
   return (
-    <span className="rankbar" title={`Dumpling XP ${value} of ${max} · Stomach capacity: ${tier.name}`}>
-      <span className="rankbar-track"><span className="rankbar-fill" style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></span>
-      <span className="rankbar-num">🥟{value}</span>
+    <span className="rankbar" title={`Stomach capacity: ${tier.name} · ${value} dumpling${value === 1 ? '' : 's'} eaten`}>
       <span className="rank-tier">{tier.name}</span>
+      <span className="rankbar-num">🥟 {value}</span>
     </span>
   );
 }

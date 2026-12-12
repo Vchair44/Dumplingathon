@@ -8,13 +8,15 @@ export function AccountChip({ onOpen, level }: { onOpen: () => void; level: Leve
   if (!s) return <button type="button" className="account-chip signed-out" onClick={onOpen}>Sign in</button>;
   return (
     <button type="button" className="account-chip" onClick={onOpen}
-      title={level ? `Dumpling XP ${level.xp} · Score ${level.score} · Stomach capacity: ${level.tier.name}` : undefined}>
+      title={level ? `${level.xp} dumplings eaten · Score ${level.score} · Stomach capacity: ${level.tier.name}${level.next ? ` · ${level.span - level.into} more to ${level.next.name}` : ''}` : undefined}>
       <span className="chip-line"><span className="chip-name">👤 {s.nickname}</span>{level && <span className="rank-tier">{level.tier.name}</span>}</span>
       {level && (
-        // Progress inside the current title: dumplings since reaching it / dumplings this title spans (ranks.ts L1).
-        <span className="chip-progress" aria-label={level.next ? `${level.into} of ${level.span} dumplings to ${level.next.name}` : 'Max level'}>
-          <span className="chip-bar"><span style={{ width: `${Math.min(100, (level.into / level.span) * 100)}%` }} /></span>
-          <span className="chip-next">{level.next ? `${level.into}/${level.span} to ${level.next.name}` : 'Max level'}</span>
+        // Line 2: total dumplings eaten, then progress inside the current title, then the fraction
+        // (dumplings since reaching it / dumplings this title spans, ranks.ts L1). Next title name is in the tooltip.
+        <span className="chip-progress" aria-label={`${level.xp} dumplings eaten. ${level.next ? `${level.into} of ${level.span} to ${level.next.name}` : 'Max level'}`}>
+          <span className="chip-total">🥟 {level.xp}</span>
+          <span className="chip-bar"><span style={{ width: `${level.next ? Math.min(100, (level.into / level.span) * 100) : 100}%` }} /></span>
+          <span className="chip-next">{level.next ? `${level.into}/${level.span}` : 'Max'}</span>
         </span>
       )}
     </button>

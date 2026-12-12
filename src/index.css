@@ -209,6 +209,7 @@ header.top h1 { font-size: 1.35rem; margin: 2px 0 10px; }
 .account-chip .rank-tier { flex-shrink: 0; }
 .account-chip .chip-progress { display: flex; align-items: center; gap: 6px; align-self: stretch; max-width: 100%; min-width: 0; margin-top: 2px; }
 /* explicit width, not flex-basis: Chrome ignores an empty item's flex-basis when sizing the chip to its content */
+.account-chip .chip-total { flex-shrink: 0; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .account-chip .chip-bar { width: 40px; flex-shrink: 0; height: 6px; background: var(--accent-soft); border-radius: 999px; overflow: hidden; }
 .account-chip .chip-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 .account-chip .chip-next { font-size: 11px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-variant-numeric: tabular-nums; }

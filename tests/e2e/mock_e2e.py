@@ -329,7 +329,10 @@ async def main():
         #   2 -> Tourist, 2/3 to Novice | 4 -> Novice, 1/3 to Amateur | 23 -> Demon, 2/3 to Bottomless Pit (long text at 320, long nick)
         BAR = '''() => ({tier: document.querySelector('.account-chip .rank-tier').textContent, text: document.querySelector('.account-chip .chip-next').textContent,
             fill: Math.round(100 * document.querySelector('.account-chip .chip-bar > span').getBoundingClientRect().width / document.querySelector('.account-chip .chip-bar').getBoundingClientRect().width),
-            chipOff: document.querySelector('.account-chip').getBoundingClientRect().right > innerWidth})'''
+            chipOff: document.querySelector('.account-chip').getBoundingClientRect().right > innerWidth,
+            total: document.querySelector('.account-chip .chip-total').textContent,
+            order: [...document.querySelector('.account-chip .chip-progress').children].map(e => e.className.replace('chip-', '')).join('>'),
+            line2Clipped: [...document.querySelector('.account-chip .chip-progress').children].some(e => e.getBoundingClientRect().right > document.querySelector('.account-chip').getBoundingClientRect().right + 0.5)})'''
         for xp in (2, 4, 23):
             XP_OVERRIDE[TESS] = xp; await pg.reload(); await pg.wait_for_timeout(900)
             print('P1 xp %d at 320:' % xp, await pg.evaluate(BAR))
@@ -380,6 +383,8 @@ async def main():
         exp_total = sum(11 if p_ is LONG else 12 - i for i, p_ in enumerate(players))
         print('X1 header total = sum of SCORES:', (await pg.locator('.total-num').inner_text()).replace(',', '') == str(exp_total), '| chip (XP 30 of scale 30 -> top title):', (await pg.locator('.account-chip').inner_text()).replace('\n', ' | '),
               '| rankbar nums are XP:', (await pg.locator('.rankbar-num').all_inner_texts())[:3])
+        print('F1 feed has no XP bars:', await pg.locator('.rankbar-track, .rankbar-fill, .rankbar-big').count() == 0, '| post tags (rank, eaten):',
+              [t.replace('\n', ' ') for t in (await pg.locator('.post .rankbar').all_inner_texts())[:3]])
         print('9 total banner:', (await pg.locator('.total-banner').inner_text()).replace('\n', ' '), '| verb ok:', (await pg.locator('.total-banner small').inner_text()).split(' ', 1)[1] in ['devoured', 'destroyed', 'demolished', 'decimated', 'defenestrated', 'downed'], '| rank bars:', await pg.locator('.rankbar').count(), '| first rank:', await pg.locator('.rankbar-num').first.inner_text())
         await pg.goto(BASE + '/#bingo'); await pg.wait_for_timeout(1000)
         await pg.locator('.sq').nth(1).click(); await pg.wait_for_timeout(300)
