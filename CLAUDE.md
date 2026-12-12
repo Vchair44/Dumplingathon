@@ -31,7 +31,7 @@ src/components/                  Account, Admin, Bingo, DumplingForm, Feed, Fiel
 src/lib/                         appState (freeze), bingo, geo, live (realtime), photos, session (PIN auth),
                                  submit, supabase (client + admin device key), totals, types, router, formModel, debug
 scripts/test-db-sql.sh           SQL bundle that sets up/RESETS the TEST Supabase project (guarded vs prod)
-public/                          favicons (Noto 🥟), ida-seal.webp, corner.webp (alpha mask), og.png
+public/                          favicons (Noto 🥟), ida-seal.webp, corner*.webp (alpha masks; every .card/.post/.sheet gets corners via ::before), og.png
 tests/db/run.sh                  throwaway Postgres w/ Supabase stubs → all migrations twice → invariant tests
 tests/e2e/run.sh                 Playwright vs a fake backend: every flow + RPC-signature + header checks
 UPDATE_*.md, ADMIN.md, BINGO.md, STAGES_2-4.md   per-release notes the user followed (setup + checks)

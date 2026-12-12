@@ -296,6 +296,22 @@ select { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border
 .framed .corner.bl { bottom: 6px; left: 6px; transform: scaleY(-1); }
 .framed .corner.br { bottom: 6px; right: 6px; transform: scale(-1, -1); }
 
+/* ---- Small passport corners on EVERY panel (cards, feed posts, pop-up sheets) ----
+   One pseudo-element per panel, four mask layers (pre-mirrored corner-*.webp), coloured by --frame.
+   .framed panels (the seal card, the frozen notice) keep their bigger <Framed> corners instead. */
+.card, .post, .sheet { position: relative; }
+.card:not(.framed)::before, .post::before, .sheet::before {
+  content: ''; position: absolute; inset: 4px; pointer-events: none; border-radius: 10px;
+  --c: var(--corner-size, 22px);
+  background: var(--frame);
+  -webkit-mask: url(/corner.webp) top left / var(--c) var(--c) no-repeat, url(/corner-tr.webp) top right / var(--c) var(--c) no-repeat,
+                url(/corner-bl.webp) bottom left / var(--c) var(--c) no-repeat, url(/corner-br.webp) bottom right / var(--c) var(--c) no-repeat;
+          mask: url(/corner.webp) top left / var(--c) var(--c) no-repeat, url(/corner-tr.webp) top right / var(--c) var(--c) no-repeat,
+                url(/corner-bl.webp) bottom left / var(--c) var(--c) no-repeat, url(/corner-br.webp) bottom right / var(--c) var(--c) no-repeat;
+}
+.post { --corner-size: 18px; }
+.sheet::before { inset: 6px; }
+
 /* ---- Home hero: Intraplanetary Dumpling Alliance seal ---- */
 .hero { text-align: center; }
 .hero-seal { width: min(62vw, 230px); height: auto; aspect-ratio: 1; display: block; margin: 4px auto 10px; filter: drop-shadow(0 3px 8px rgba(14, 60, 107, 0.25)); }
