@@ -35,7 +35,7 @@ export function useScoreboard(): Scoreboard | null {
   return board;
 }
 
-export interface Level { xp: number; score: number; tier: Tier; next: Tier | null; toNext: number }
+export interface Level { xp: number; score: number; tier: Tier; next: Tier | null; toNext: number; into: number; span: number }
 
 /** A player's stomach-capacity title (from XP = dumplings eaten) and how many more dumplings reach the next one. */
 export function levelOf(board: Scoreboard | null, playerId: string | null | undefined): Level | null {

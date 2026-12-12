@@ -50,6 +50,7 @@ visits = [
 ]
 for v_ in visits: v_.setdefault('photo_blur', False)
 # 010: P1 back at Kirin (already 3 there) -> scores 0; appended at runtime only for the S7 check
+XP_OVERRIDE = {}  # player_id -> total_dumplings, for the header progress (P1) checks
 KIRIN_AGAIN = {**visits[1], 'id': 'v-again', 'photo_path': None, 'notes': None, 'dumpling_entries': [entry('e-3', 'Pork XLB', 4, 4)]}
 board = None
 comps = []
@@ -110,7 +111,7 @@ async def rest(route):
         if 'board_id' in qs: s = [x for x in s if x['board_id'] == qs['board_id'][0][3:]]   # honour the filter like PostgREST (maybeSingle needs <= 1 row)
         if single: return await ok(s[0] if s else None)
         return await ok(s)
-    if path == 'leaderboard': return await ok([{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': 29 if p is LONG else 30 - i * 3, 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None, 'score': 11 if p is LONG else 12 - i} for i, p in enumerate(players)])
+    if path == 'leaderboard': return await ok([{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': XP_OVERRIDE.get(p['id'], 29 if p is LONG else 30 - i * 3), 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None, 'score': 11 if p is LONG else 12 - i} for i, p in enumerate(players)])
     if path == 'players': return await ok(players)
     # 010: a visit's share of the 3-per-restaurant cap; 2nd counted visit gets 0 to exercise the 'already 3 here' chip
     if path == 'visit_scores': return await ok([{'visit_id': v['id'], 'scored': 0 if i == 1 else min(3, sum(e['count'] for e in v['dumpling_entries'] if not e['excluded']))}
@@ -279,6 +280,20 @@ async def main():
         print('S6b long nick 320:', await pg.evaluate(CHIP), '| name clipped:', await pg.locator('.account-chip .chip-name').evaluate('e => e.scrollWidth > e.clientWidth'),
               '| tier visible:', await pg.locator('.account-chip .rank-tier').evaluate('e => { const r = e.getBoundingClientRect(), c = e.closest(".account-chip").getBoundingClientRect(); return r.right <= c.right && r.width > 0; }'))
         await pg.screenshot(path='tests/e2e/shots/header_level_320_long.png', clip={'x': 0, 'y': 0, 'width': 320, 'height': 200})
+        # P1 header progress within the current title (scale stays 30: top other XP is 29):
+        #   2 -> Tourist, 2/3 to Novice | 4 -> Novice, 1/3 to Amateur | 23 -> Demon, 2/3 to Bottomless Pit (long text at 320, long nick)
+        BAR = '''() => ({tier: document.querySelector('.account-chip .rank-tier').textContent, text: document.querySelector('.account-chip .chip-next').textContent,
+            fill: Math.round(100 * document.querySelector('.account-chip .chip-bar > span').getBoundingClientRect().width / document.querySelector('.account-chip .chip-bar').getBoundingClientRect().width),
+            chipOff: document.querySelector('.account-chip').getBoundingClientRect().right > innerWidth})'''
+        for xp in (2, 4, 23):
+            XP_OVERRIDE[TESS] = xp; await pg.reload(); await pg.wait_for_timeout(900)
+            print('P1 xp %d at 320:' % xp, await pg.evaluate(BAR))
+        await pg.screenshot(path='tests/e2e/shots/header_progress_320_long.png', clip={'x': 0, 'y': 0, 'width': 320, 'height': 120})
+        # P1b tightest case: long nick + long next title + closing countdown at 320 -> no overlap, chip on screen
+        S['close_at'] = iso(NOW() + dt.timedelta(hours=2)); await pg.reload(); await pg.wait_for_timeout(900)
+        print('P1b with countdown 320:', await pg.evaluate(CHIP), await pg.evaluate(BAR))
+        await pg.screenshot(path='tests/e2e/shots/header_progress_320_countdown.png', clip={'x': 0, 'y': 0, 'width': 320, 'height': 120})
+        S['close_at'] = None; XP_OVERRIDE.clear()
         await pg.evaluate("s => localStorage.setItem('dumplingathon.session', s)", sess)
         visits.append(KIRIN_AGAIN)
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.reload(); await pg.wait_for_timeout(900)

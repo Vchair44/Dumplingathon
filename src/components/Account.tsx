@@ -10,7 +10,13 @@ export function AccountChip({ onOpen, level }: { onOpen: () => void; level: Leve
     <button type="button" className="account-chip" onClick={onOpen}
       title={level ? `Dumpling XP ${level.xp} · Score ${level.score} · Stomach capacity: ${level.tier.name}` : undefined}>
       <span className="chip-line"><span className="chip-name">👤 {s.nickname}</span>{level && <span className="rank-tier">{level.tier.name}</span>}</span>
-      {level && <span className="chip-next">{level.next ? `${level.toNext} XP to level up` : 'Max level'}</span>}
+      {level && (
+        // Progress inside the current title: dumplings since reaching it / dumplings this title spans (ranks.ts L1).
+        <span className="chip-progress" aria-label={level.next ? `${level.into} of ${level.span} dumplings to ${level.next.name}` : 'Max level'}>
+          <span className="chip-bar"><span style={{ width: `${Math.min(100, (level.into / level.span) * 100)}%` }} /></span>
+          <span className="chip-next">{level.next ? `${level.into}/${level.span} to ${level.next.name}` : 'Max level'}</span>
+        </span>
+      )}
     </button>
   );
 }
