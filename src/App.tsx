@@ -82,9 +82,10 @@ export default function App() {
         </>
       )}
 
-      {/* Log stays mounted (just hidden) so a half-filled form survives a peek at another tab or a freeze. */}
+      {/* Log stays mounted (just hidden) so a half-filled form survives a peek at another tab.
+          While frozen the form stays visible and fillable; only Submit is greyed out (F4). */}
       {session && (
-        <div hidden={route !== 'log' || !app.live}>
+        <div hidden={route !== 'log'}>
           {success && (
             <div className="banner ok-banner" role="status">
               ✅ Logged {success}! <a href="#board">See the feed →</a>{' '}
@@ -95,6 +96,7 @@ export default function App() {
             key={session.playerId}
             playerId={session.playerId}
             disabled={!!configError || !app.live}
+            disabledNote={!app.live ? 'Posting is paused right now. Your entries stay here; submit once the game is open.' : undefined}
             bingo={options}
             preselect={preselect}
             onSubmitted={(visitId, summary) => {

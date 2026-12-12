@@ -353,3 +353,6 @@ main > a, header.top a.link, header.top > a, main > p a, main > p .link, main > 
 /* 010 scoring: a visit's share of the player's 3-per-restaurant score */
 .scored-chip { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 1px 7px; border-radius: 999px; white-space: nowrap; vertical-align: 1px; }
 .scored-chip.zero { color: var(--muted); background: transparent; border: 1px solid var(--border); }
+/* F4: game paused -> the Post form stays usable but Submit is plainly greyed out; note sits on the maroon background */
+button.primary.paused:disabled { background: #b9aeac; border-color: #b9aeac; color: #f4efee; opacity: 1; }
+.submit-note { text-align: center; margin: 6px 0 0; color: var(--on-bg-muted); }

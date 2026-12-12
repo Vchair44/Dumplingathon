@@ -150,6 +150,21 @@ async def main():
         print('  confirm shown:', await pg.locator('text=Create "Tess"').count())
         await pg.click('text=Create "Tess"'); await pg.wait_for_timeout(1700)
         print('  chip after sign-in:', await pg.locator('.account-chip').inner_text())
+        # F4 frozen: the form stays visible and fillable, only Submit is greyed out (checked at phone widths)
+        S['frozen'] = True; await pg.reload(); await pg.wait_for_timeout(1500)
+        for w in (390, 320):
+            await pg.set_viewport_size({'width': w, 'height': 844}); await pg.wait_for_timeout(150)
+            sub = pg.locator('form button[type=submit]')
+            print('F4 frozen %d: notice:' % w, await pg.locator('text=/paused|frozen/i').count() > 0, '| form visible:', await pg.locator('form').is_visible(),
+                  '| inputs enabled:', await pg.locator('form input:not([type=file])').first.is_enabled(), '| submit disabled:', await sub.is_disabled(),
+                  '| note:', await pg.locator('.submit-note').inner_text(), '| submit on screen:', await sub.evaluate('b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }'))
+        await pg.locator('form input:not([type=file])').first.fill('Typed while frozen')
+        n0 = len([c for c in calls if c[0] == 'submit_visit']); await pg.locator('form input:not([type=file])').first.press('Enter'); await pg.wait_for_timeout(300)
+        print('F4 enter-key submit while frozen sent:', len([c for c in calls if c[0] == 'submit_visit']) - n0, '| value kept:', await pg.locator('form input:not([type=file])').first.input_value())
+        await sub.scroll_into_view_if_needed(); await pg.screenshot(path='tests/e2e/shots/post_frozen_320.png')
+        await pg.set_viewport_size({'width': 390, 'height': 844})
+        S['frozen'] = False; await pg.reload(); await pg.wait_for_timeout(1500)
+        print('F4 unfrozen: submit enabled:', await pg.locator('form button[type=submit]').is_enabled(), '| note gone:', await pg.locator('.submit-note').count() == 0)
         labels = await pg.locator('form .card').nth(1).locator('.field-label').all_inner_texts()
         print('  dumpling field order:', [l.split('(')[0].strip() for l in labels[:3]], '| restaurant h2 gone:', await pg.locator('form h2').count() == 0)
         print('  notes placeholder:', (await pg.locator('form .card').nth(1).locator('textarea').get_attribute('placeholder'))[:30])

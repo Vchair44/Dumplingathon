@@ -26,6 +26,7 @@ export interface EditSeed {
 interface Props {
   playerId: string;
   disabled: boolean;
+  disabledNote?: string;                                  // shown under the greyed-out Submit (e.g. game paused)
   bingo: BingoOption[];                                   // empty if no locked board
   preselect?: { position: number; nonce: number } | null; // "log a dumpling for this square"
   edit?: EditSeed;                                        // edit mode (any own visit, E1)
@@ -33,7 +34,7 @@ interface Props {
   onCancel?: () => void;
 }
 
-export function DumplingForm({ playerId, disabled, bingo, preselect, edit, onSubmitted, onCancel }: Props) {
+export function DumplingForm({ playerId, disabled, disabledNote, bingo, preselect, edit, onSubmitted, onCancel }: Props) {
   const [visit, setVisit] = useState<FormValues>(() => edit?.visit ?? emptyValues(VISIT_FIELDS));
   const [coords, setCoords] = useState<Coords>(edit?.coords ?? null);
   const geo = usePinDrop();
@@ -71,6 +72,7 @@ export function DumplingForm({ playerId, disabled, bingo, preselect, edit, onSub
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (disabled) { debugLog('submit.blocked', { reason: disabledNote ?? 'disabled' }); return; } // F4: never submit while frozen (server blocks too)
     if (submitting || uploading > 0) return; // one in-flight request; never before photos finish (F3)
     const ve = validate(VISIT_FIELDS, visit);
     const re: Record<string, FormErrors> = {};
@@ -166,9 +168,10 @@ export function DumplingForm({ playerId, disabled, bingo, preselect, edit, onSub
       )}
 
       {submitError && <div className="banner error-banner">{submitError}</div>}
-      <button type="submit" className="primary wide" disabled={disabled || submitting || uploading > 0}>
+      <button type="submit" className={`primary wide ${disabled && disabledNote ? 'paused' : ''}`} disabled={disabled || submitting || uploading > 0}>
         {submitting ? 'Submitting…' : uploading > 0 ? `Waiting for ${uploading} photo${uploading === 1 ? '' : 's'}…` : edit ? (edit.denied ? 'Resubmit' : 'Save changes') : 'Submit'}
       </button>
+      {disabled && disabledNote && <p className="help submit-note">{disabledNote}</p>}
       {onCancel && <button type="button" className="link" onClick={onCancel}>cancel</button>}
     </form>
   );
