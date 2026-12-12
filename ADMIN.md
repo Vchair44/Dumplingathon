@@ -51,7 +51,7 @@ In the Supabase SQL Editor, paste and click **Run**. It's non-destructive and sa
    ```
 3. Make sure **Authentication → Sign In / Providers → Allow new users to sign up** is **off**.
 
-The password is stored only in Supabase, never in the code or on GitHub. Anyone who knows it gets full admin access, so share it only with Winni. To change it, go to Authentication → Users → the admin user → reset password. Any personal admin account you made earlier still works via "use a different account" on the login screen.
+The password is stored only in Supabase, never in the code or on GitHub. Anyone who knows it gets full admin access, so share it only with Winni. To change it, go to Authentication → Users → the admin user → reset password. The login screen asks only for this password: it always signs in as admin@dumplingathon.com (personal admin accounts can no longer sign in from the page).
 
 ### 4. Test, then deploy
 ```bash

@@ -658,8 +658,8 @@ function BingoAdmin() {
 }
 
 function Login() {
-  const [email, setEmail] = useState(ADMIN_EMAIL);
-  const [otherAccount, setOtherAccount] = useState(false);
+  // Password only: everyone signs in to the one shared host account (ADMIN_EMAIL). Supabase Auth still needs
+  // an email, so it's fixed here; it isn't secret. Access also requires an approved device (see DevicesAdmin).
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -668,8 +668,8 @@ function Login() {
     e.preventDefault();
     setBusy(true);
     setErr(null);
-    const { error } = await supabase!.auth.signInWithPassword({ email: email.trim(), password });
-    debugLog('admin.login', { email: email.trim(), error: error?.message });
+    const { error } = await supabase!.auth.signInWithPassword({ email: ADMIN_EMAIL, password });
+    debugLog('admin.login', { error: error?.message });
     if (error) setErr(error.message === 'Invalid login credentials' ? 'Wrong password.' : error.message);
     setBusy(false);
   };
@@ -677,17 +677,12 @@ function Login() {
   return (
     <form className="card" onSubmit={submit}>
       <h2>Host sign in</h2>
-      {otherAccount ? (
-        <div className="field"><label className="field-label" htmlFor="ae">Email</label>
-          <input id="ae" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-      ) : (
-        <input type="hidden" autoComplete="username" value={email} readOnly />
-      )}
+      {/* Hidden username so password managers save/fill the right entry. */}
+      <input type="hidden" autoComplete="username" value={ADMIN_EMAIL} readOnly />
       <div className="field"><label className="field-label" htmlFor="ap">Password</label>
         <input id="ap" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
       {err && <div className="banner error-banner">{err}</div>}
       <button type="submit" className="primary wide" disabled={busy || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      {!otherAccount && <button type="button" className="link" onClick={() => { setOtherAccount(true); setEmail(''); }}>use a different account</button>}
     </form>
   );
 }

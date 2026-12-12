@@ -99,7 +99,9 @@ async def rest(route):
                                                  {'id': 'd2', 'key_hash': 'ffee0011' + '0'*56, 'label': 'iPhone · Safari', 'approved': False, 'revoked': False, 'created_at': iso(NOW()), 'last_seen': None}])
     if path == 'restaurant_visits': return await ok(visits)
     return await ok([])
+AUTH = []
 async def auth(route):
+    AUTH.append(json.loads(route.request.post_data or '{}').get('email'))
     b64 = lambda o: base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip('=')
     exp = int(NOW().timestamp()) + 3600; tok = f"{b64({'alg':'HS256'})}.{b64({'sub':'u1','exp':exp,'role':'authenticated'})}.sig"
     await route.fulfill(status=200, content_type='application/json', body=json.dumps({'access_token': tok, 'token_type': 'bearer', 'expires_in': 3600, 'expires_at': exp, 'refresh_token': 'r',
@@ -229,7 +231,10 @@ async def main():
         print('   feed pin line:', await pg.locator('.post .pin-line').first.inner_text())
         PHASE['p'] = 'admin'
         await pg.goto('http://localhost:4173/admin'); await pg.wait_for_timeout(700)
+        print('L1 login: email inputs:', await pg.locator('form input[type=email]').count(), '| other-account link:', await pg.locator('text=/different account/').count(), '| password field:', await pg.locator('#ap').count())
+        await pg.screenshot(path='tests/e2e/shots/admin_login.png')
         await pg.fill('#ap', 'x'); await pg.click('button[type=submit]'); await pg.wait_for_timeout(1200)
+        print('   sign-in email sent:', AUTH[-1:] )
         print('11 unapproved screen:', await pg.locator('h2').first.inner_text(), '| code:', await pg.locator('.device-code').inner_text())
         DEV['approved'] = True; await pg.click('button:has-text("Check again")'); await pg.wait_for_timeout(1000)
         print('   after approval tabs:', await pg.locator('.seg-4 button').count())
