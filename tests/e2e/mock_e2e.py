@@ -15,6 +15,8 @@ TESS = 'aaaaaaaa-1111-1111-1111-111111111111'
 S = {'frozen': True, 'flip_at': iso(NOW() + dt.timedelta(minutes=90)), 'home_blurb': 'Hi! Partiful: https://partiful.com/e/abc123', 'dumpling_rules': ['Rule A'], 'updated_at': iso(NOW())}
 CH = [{'number': n, 'text': f'Challenge text {n}', 'active': True, 'requires_dumpling': False} for n in range(1, 65)]
 players = [{'id': TESS, 'nickname': 'Tess'}] + [{'id': f'bbbbbbbb-0000-0000-0000-00000000000{i}', 'nickname': f'P{i}'} for i in range(1, 8)]
+LONG = {'id': 'cccccccc-0000-0000-0000-000000000001', 'nickname': 'Bartholomew the Magnificent Dumpling Destroyer'}
+players.append(LONG)
 entry = lambda id_, name, cnt, fr, exc=False, ex=None: {'id': id_, 'name': name, 'count': cnt, 'final_rating': fr, 'photo_path': None, 'notes': None, 'extras': ex or {}, 'excluded': exc, 'replaced': False, 'created_at': iso(NOW())}
 visits = [
   {'id': 'v-denied', 'player_id': TESS, 'nickname': 'OldName', 'restaurant_name': 'Gleep', 'location_text': None, 'lat': None, 'lng': None, 'notes': 'bad entry', 'photo_path': None, 'extras': {}, 'excluded': True, 'created_at': iso(NOW() - dt.timedelta(minutes=30)), 'edited_at': None,
@@ -30,7 +32,7 @@ def live():
     fl = S['flip_at'] and dt.datetime.fromisoformat(S['flip_at']) <= NOW()
     return S['frozen'] if fl else not S['frozen']
 def standings():
-    out = [other_board]
+    out = [other_board, {'board_id': 'lb1', 'player_id': LONG['id'], 'nickname': LONG['nickname'], 'numbers': list(range(40, 56)), 'excluded': False, 'completed': 3, 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': iso(NOW())}]
     if board: out.append({'board_id': board['id'], 'player_id': TESS, 'nickname': 'Tess', 'numbers': board['numbers'], 'excluded': False, 'completed': len(comps), 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': None})
     return out
 async def rest(route):
@@ -73,7 +75,7 @@ async def rest(route):
         s = standings()
         if single: return await ok(next((x for x in s if 'board_id' in qs and x['board_id'] == qs['board_id'][0][3:]), None))
         return await ok(s)
-    if path == 'leaderboard': return await ok([{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': 30 - i * 3, 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None} for i, p in enumerate(players)])
+    if path == 'leaderboard': return await ok([{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': 29 if p is LONG else 30 - i * 3, 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None} for i, p in enumerate(players)])
     if path == 'players': return await ok(players)
     if path == 'site_totals': return await ok({'total_dumplings': 1234, 'eaters': 8})
     if path == 'admin_devices': return await ok([{'id': 'd1', 'key_hash': 'ab12cd34' + '0'*56, 'label': 'Mac · Chrome', 'approved': True, 'revoked': False, 'created_at': iso(NOW()), 'last_seen': None},
@@ -123,7 +125,33 @@ async def main():
         sv = [a for f, a in calls if f == 'submit_visit'][-1]
         print('  submit args:', sv['p_visit']['restaurant_name'], sv['p_dumplings'][0].get('bingo_position'), sv['p_dumplings'][0]['final_rating'], '| success banner:', await pg.locator('.ok-banner').count())
         await pg.goto('http://localhost:4173/#board'); await pg.wait_for_timeout(1200)
-        print('  lb rows (top5):', await pg.locator('.lb-grid .leaders').first.locator('li').count(), '| medals:', await pg.locator('.rank').first.inner_text(), '| show all btn:', await pg.locator('text=/Show everyone/').count())
+        print('5 tab label:', await pg.locator('.tabs a.on').inner_text(), '| href:', await pg.locator('.tabs a.on').get_attribute('href'))
+        dc, bc = pg.locator('.lb-card[data-board=dumplings]'), pg.locator('.lb-card[data-board=bingo]')
+        db, bb = await dc.bounding_box(), await bc.bounding_box()
+        print('  side by side:', abs(db['y'] - bb['y']) < 1 and db['x'] + db['width'] <= bb['x'] and bb['x'] + bb['width'] <= 390, '| widths:', round(db['width']), round(bb['width']))
+        print('  collapsed rows (top3):', await dc.locator('li').count(), await bc.locator('li').count(), '| medals:', await dc.locator('.rank').all_inner_texts(), '| show all btn:', await pg.locator('text=/Show everyone/').count())
+        lw = dc.locator('.who', has_text='Bartholomew')
+        print('  long nick ellipsized:', await lw.evaluate('e => [e.scrollWidth > e.clientWidth, getComputedStyle(e).textOverflow, e.clientWidth]'),
+              '| bingo long nick ellipsized:', await bc.locator('.who', has_text='Bartholomew').evaluate('e => e.scrollWidth > e.clientWidth'))
+        await pg.screenshot(path='tests/e2e/shots/lb_collapsed.png')
+        await dc.click(); await pg.wait_for_timeout(300)
+        print('  expand dumplings: open:', await pg.locator('.lb-card.open').get_attribute('data-board'), '| rows:', await pg.locator('.lb-card.open .lb-rows li').count(),
+              '| head:', await pg.locator('.lb-card.open .lb-th').inner_text(), '| first:', (await pg.locator('.lb-card.open .lb-rows li').first.inner_text()).replace('\n', ' '),
+              '| bingo still collapsed rows:', await bc.locator('li').count(), '| full width:', round((await pg.locator('.lb-card.open').bounding_box())['width']))
+        await pg.screenshot(path='tests/e2e/shots/lb_expanded_dumplings.png')
+        await pg.click('.lb-card.open button:has-text("Most unique")'); await pg.wait_for_timeout(200)
+        print('  unique sort first:', (await pg.locator('.lb-card.open .lb-rows li').first.inner_text()).replace('\n', ' '))
+        await pg.click('.lb-card.open button:has-text("Most eaten")')
+        await bc.click(); await pg.wait_for_timeout(300)
+        print('  expand bingo (one at a time): open:', await pg.locator('.lb-card.open').count(), await pg.locator('.lb-card.open').get_attribute('data-board'),
+              '| rows:', await pg.locator('.lb-card.open .lb-rows li').count(), '| sub:', await pg.locator('.lb-card.open .lb-sub').first.inner_text())
+        await pg.screenshot(path='tests/e2e/shots/lb_expanded_bingo.png')
+        await pg.click('.lb-card.open button:has-text("less")'); await pg.wait_for_timeout(200)
+        print('  collapse: open:', await pg.locator('.lb-card.open').count(), '| rows:', await dc.locator('li').count(), await bc.locator('li').count())
+        await dc.click(); await pg.wait_for_timeout(200)
+        await pg.locator('.lb-card.open .lb-rows li', has_text='P2').click(); await pg.wait_for_timeout(600)
+        print('  expanded row -> person feed:', await pg.locator('h2.section-title').inner_text())
+        await pg.click('text=← everyone'); await pg.click('.lb-card.open button:has-text("less")'); await pg.wait_for_timeout(200)
         print('  posts:', await pg.locator('.post').count(), '| denied posts:', await pg.locator('.post.denied').count(), '| retro name on denied:', await pg.locator('.post.denied .name-btn').first.inner_text(), '| gold:', await pg.locator('.final.gold').count())
         await pg.fill('.feed-filters input', 'kirin'); await pg.wait_for_timeout(200); print('  filter kirin ->', await pg.locator('.post').count())
         await pg.fill('.feed-filters input', ''); await pg.click('.feed-filters >> text=🎯 Bingo'); await pg.wait_for_timeout(200); print('  bingo-only ->', await pg.locator('.post').count())
@@ -139,7 +167,8 @@ async def main():
         print('  sheet errors:', await pg.locator('.sheet .error, .sheet .error-banner').all_inner_texts())
         ev = [a for f, a in calls if f == 'edit_visit'][-1]
         print('  edit args:', ev['p_visit_id'], ev['p_dumplings'][0]['count'], ev['p_dumplings'][0]['extras'])
-        await pg.locator('.lb-grid .leaders').nth(1).locator('li').first.click(); await pg.wait_for_timeout(700)
+        await pg.locator('.lb-card[data-board=bingo]').click(); await pg.wait_for_timeout(200)
+        await pg.locator('.lb-card.open .lb-rows li').first.click(); await pg.wait_for_timeout(700)
         print('7 board viewer:', await pg.locator('.sheet h2').inner_text(), await pg.locator('.sheet .sq').count())
         await pg.click('.sheet >> text=close')
         print('9 total banner:', await pg.locator('.total-banner').inner_text(), '| rank bars:', await pg.locator('.rankbar').count(), '| first rank:', await pg.locator('.rankbar-num').first.inner_text())

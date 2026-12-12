@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { DUMPLING_FIELDS, EXTRA_RATINGS, FINAL_EMOJI, VISIT_FIELDS } from '../config/fields';
 import { COMPLETION_COLS, loadChallenges, type Challenge, type Completion, type Standing } from '../lib/bingo';
 import { debugLog } from '../lib/debug';
@@ -10,7 +10,6 @@ import { BoardViewer, PinLine } from './Bingo';
 import { DumplingForm, type EditSeed } from './DumplingForm';
 
 const FEED_LIMIT = 60;
-const TOP_N = 5;
 const FEED_TABLES = ['restaurant_visits', 'dumpling_entries', 'bingo_completions', 'bingo_boards', 'bingo_challenges', 'players'];
 
 export function LiveDot({ status }: { status: LiveStatus }) {
@@ -29,10 +28,23 @@ export async function setExcluded(table: string, id: string, next: boolean): Pro
 
 // ---------------------------------------------------------------------
 // Leaderboards
+// Collapsed: two half-width cards side by side, top 3 each, long names ellipsized.
+// Tapping a card expands THAT board to full width with every player and extra
+// columns; only one is open at a time (local UI state, not in the URL).
 // ---------------------------------------------------------------------
-interface RankRow { key: string; name: string; score: string; sort: number[]; me: boolean; onClick?: () => void }
+const TOP_N = 3;
+type Board = 'dumplings' | 'bingo';
 
-function rank(rows: RankRow[]): (RankRow & { rank: number })[] {
+interface RankRow {
+  key: string; name: string; me: boolean; onClick?: () => void;
+  sort: number[];   // ranking key (ties share a rank)
+  short: string;    // score shown in the collapsed card
+  cells: string[];  // extra columns in the expanded view
+  sub?: string;     // optional second line in the expanded view
+}
+interface Col { label: string; width: string }
+
+function rank<T extends { sort: number[] }>(rows: T[]): (T & { rank: number })[] {
   let prev = '';
   let r = 0;
   return rows.map((row, i) => {
@@ -41,29 +53,68 @@ function rank(rows: RankRow[]): (RankRow & { rank: number })[] {
     return { ...row, rank: r };
   });
 }
+const medal = (r: number) => (r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : String(r));
 
-function RankList({ rows, empty }: { rows: RankRow[]; empty: string }) {
-  const [all, setAll] = useState(false);
+function LeaderCard({ board, title, rows, cols, open, onToggle, loading, empty, hint, controls }: {
+  board: Board; title: string; rows: RankRow[]; cols: Col[]; open: boolean; onToggle: () => void;
+  loading?: boolean; empty: string; hint?: string; controls?: ReactNode;
+}) {
   const ranked = rank(rows);
-  const shown = all ? ranked : ranked.slice(0, TOP_N);
-  if (rows.length === 0) return <p className="help">{empty}</p>;
+  const body = loading ? <p className="help">Loading…</p> : rows.length === 0 ? <p className="help">{empty}</p> : null;
+  if (!open) {
+    // The whole collapsed card is one big tap target that expands it.
+    return (
+      <section className="card lb-card" data-board={board} role="button" tabIndex={0} aria-expanded={false}
+        onClick={onToggle} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }}>
+        <div className="lb-head"><h2>{title}</h2><span className="lb-more">▸ more</span></div>
+        {body ?? (
+          <ol className="leaders compact">
+            {ranked.slice(0, TOP_N).map((r) => (
+              <li key={r.key} className={r.me ? 'me' : ''}>
+                <span className="rank">{medal(r.rank)}</span>
+                <span className="who" title={r.name}>{r.name}</span>
+                <span className="score">{r.short}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    );
+  }
+  const grid = { gridTemplateColumns: `2em minmax(0, 1fr) ${cols.map((c) => c.width).join(' ')}` };
   return (
-    <>
-      <ol className={`leaders ${all ? 'scroll' : ''}`}>
-        {shown.map((r) => (
-          <li key={r.key} className={`${r.me ? 'me' : ''} ${r.onClick ? 'tappable' : ''}`} onClick={r.onClick}>
-            <span className="rank">{r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</span>
-            <span className="who">{r.name}{r.me && ' (you)'}</span>
-            <span className="score">{r.score}</span>
-          </li>
-        ))}
-      </ol>
-      {rows.length > TOP_N && (
-        <button type="button" className="link" onClick={() => setAll(!all)}>{all ? 'Show top 5' : `Show everyone (${rows.length})`}</button>
+    <section className="card lb-card open" data-board={board}>
+      <button type="button" className="lb-head" aria-expanded onClick={onToggle}>
+        <h2>{title}</h2><span className="lb-more">▾ less</span>
+      </button>
+      {controls}
+      {body ?? (
+        <>
+          <div className="lb-full">
+            <div className="lb-row lb-th" style={grid}>
+              <span>#</span><span>Player</span>{cols.map((c) => <span key={c.label} className="num-col">{c.label}</span>)}
+            </div>
+            <ol className="lb-rows">
+              {ranked.map((r) => (
+                <li key={r.key} className={`lb-row ${r.me ? 'me' : ''} ${r.onClick ? 'tappable' : ''}`} style={grid} onClick={r.onClick}>
+                  <span className="rank">{medal(r.rank)}</span>
+                  <span className="who" title={r.name}>{r.name}{r.me && ' (you)'}</span>
+                  {r.cells.map((c, i) => <span key={i} className="num-col">{c}</span>)}
+                  {r.sub && <span className="lb-sub">{r.sub}</span>}
+                </li>
+              ))}
+            </ol>
+          </div>
+          {hint && <p className="help">{hint}</p>}
+        </>
       )}
-    </>
+    </section>
   );
 }
+
+const shortTime = (s: string | null) => (s
+  ? new Date(s).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  : '—');
 
 // ---------------------------------------------------------------------
 // Feed
@@ -91,6 +142,18 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
   const [viewing, setViewing] = useState<Standing | null>(null);
   const [editing, setEditing] = useState<VisitRow | null>(null);
   const [pending, setPending] = useState<Set<string>>(new Set());
+  const [openBoard, setOpenBoard] = useState<Board | null>(null);
+  const toggleBoard = (b: Board) => {
+    const next = openBoard === b ? null : b;
+    debugLog(next ? 'lb.expand' : 'lb.collapse', { board: b, was: openBoard });
+    setOpenBoard(next);
+  };
+  // Picking a player in the expanded list filters the feed below: scroll to it so the change is visible.
+  const showPerson = (id: string) => {
+    setPerson(id);
+    debugLog('lb.person', { player: id });
+    requestAnimationFrame(() => document.querySelector('.feed-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
 
   const load = useCallback(async () => {
     if (!supabase) return;
@@ -134,11 +197,16 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
   const rankOf = (id: string): Rank => ({ value: totals.get(id) ?? 0, max: rankMax });
 
   // ---- leaderboards
+  // Collapsed card always ranks by total; the expanded view can switch to unique kinds.
+  const dSort = openBoard === 'dumplings' ? tab : 'total';
   const dumplingRows: RankRow[] = (leaders ?? [])
     .filter((r) => r.total_dumplings > 0)
     .map((r) => {
-      const score = tab === 'total' ? r.total_dumplings : r.unique_dumplings;
-      return { key: r.player_id, name: r.nickname, score: String(score), sort: [-score], me: r.player_id === playerId, onClick: () => setPerson(r.player_id) };
+      const score = dSort === 'total' ? r.total_dumplings : r.unique_dumplings;
+      return {
+        key: r.player_id, name: r.nickname, me: r.player_id === playerId, onClick: () => showPerson(r.player_id),
+        sort: [-score], short: String(score), cells: [String(r.total_dumplings), String(r.unique_dumplings), String(r.visits)],
+      };
     })
     .sort((a, b) => a.sort[0] - b.sort[0] || a.name.localeCompare(b.name));
   const t = (s: string | null) => (s ? new Date(s).getTime() : 9e15);
@@ -146,7 +214,9 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
     .filter((s) => !s.excluded && s.completed > 0)
     .map((s) => ({
       key: s.board_id, name: s.nickname, me: s.player_id === playerId, onClick: () => setViewing(s),
-      score: s.blackout_at ? '⬛ blackout' : `${s.bingos} bingo${s.bingos === 1 ? '' : 's'} · ${s.completed}/16`,
+      short: s.blackout_at ? '⬛ 16/16' : s.bingos > 0 ? `${s.bingos} bingo${s.bingos === 1 ? '' : 's'}` : `${s.completed}/16`,
+      cells: [s.blackout_at ? '⬛' : String(s.bingos), `${s.completed}/16`],
+      sub: `1st bingo ${shortTime(s.first_bingo_at)} · blackout ${shortTime(s.blackout_at)}`,
       sort: [t(s.blackout_at), -s.bingos, t(s.first_bingo_at), -s.completed],
     }))
     .sort((a, b) => a.sort[0] - b.sort[0] || a.sort[1] - b.sort[1] || a.sort[2] - b.sort[2] || a.sort[3] - b.sort[3] || a.name.localeCompare(b.name));
@@ -174,23 +244,25 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
     <>
       {error && <div className="banner error-banner">Couldn't load: {error}</div>}
 
-      <div className="lb-grid">
-        <section className="card">
-          <div className="card-head"><h2>🥟 Dumplings</h2><LiveDot status={status} /></div>
-          <div className="seg">
-            <button type="button" className={tab === 'total' ? 'on' : ''} onClick={() => setTab('total')}>Most eaten</button>
-            <button type="button" className={tab === 'unique' ? 'on' : ''} onClick={() => setTab('unique')}>Most unique</button>
-          </div>
-          {leaders === null ? <p className="help">Loading…</p> : <RankList rows={dumplingRows} empty="No dumplings yet. Be the first!" />}
-        </section>
-        <section className="card">
-          <div className="card-head"><h2>🎯 Bingo</h2></div>
-          <RankList rows={bingoRows} empty="No bingo squares yet." />
-          {bingoRows.length > 0 && <p className="help">Tap a player to see their board.</p>}
-        </section>
+      <div className={`lb-grid ${openBoard ? 'has-open' : ''}`}>
+        <LeaderCard board="dumplings" title="🥟 Dumplings" rows={dumplingRows} open={openBoard === 'dumplings'} onToggle={() => toggleBoard('dumplings')}
+          loading={leaders === null} empty="No dumplings yet. Be the first!" hint="Tap a player to see their posts."
+          cols={[{ label: 'Eaten', width: '3.4em' }, { label: 'Unique', width: '3.6em' }, { label: 'Visits', width: '3.4em' }]}
+          controls={(
+            <div className="seg">
+              <button type="button" className={tab === 'total' ? 'on' : ''} onClick={() => setTab('total')}>Most eaten</button>
+              <button type="button" className={tab === 'unique' ? 'on' : ''} onClick={() => setTab('unique')}>Most unique</button>
+            </div>
+          )} />
+        <LeaderCard board="bingo" title="🎯 Bingo" rows={bingoRows} open={openBoard === 'bingo'} onToggle={() => toggleBoard('bingo')}
+          empty="No bingo squares yet." hint="Tap a player to see their board."
+          cols={[{ label: 'Bingos', width: '3.6em' }, { label: 'Squares', width: '4.2em' }]} />
       </div>
 
-      <h2 className="section-title">{person ? `${nameOf(person)}'s feed` : 'Feed'}</h2>
+      <div className="feed-title">
+        <h2 className="section-title">{person ? `${nameOf(person)}'s feed` : 'Feed'}</h2>
+        <LiveDot status={status} />
+      </div>
       {person && (
         <section className="card person-card">
           <div className="card-head">

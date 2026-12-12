@@ -54,7 +54,7 @@ export default function App() {
           <a href="#home" className={route === 'home' ? 'on' : ''}>🏠 Home</a>
           <a href="#log" className={route === 'log' ? 'on' : ''}>🥟 Log</a>
           <a href="#bingo" className={route === 'bingo' ? 'on' : ''}>🎯 Bingo</a>
-          <a href="#board" className={route === 'board' ? 'on' : ''}>📰 Feed</a>
+          <a href="#board" className={route === 'board' ? 'on' : ''}>🏆 Leaderboard</a>
         </nav>
       </header>
 
