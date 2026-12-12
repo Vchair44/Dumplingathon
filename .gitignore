@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright screenshots (tests/e2e/run.sh output)
+tests/e2e/shots/
