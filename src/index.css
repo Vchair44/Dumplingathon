@@ -236,6 +236,14 @@ select { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border
 .rankbar-track { width: 46px; height: 6px; background: var(--accent-soft); border-radius: 999px; overflow: hidden; }
 .rankbar-fill { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 .rankbar-num { font-size: 11px; font-weight: 700; color: var(--muted); }
+.rank-tier { font-size: 10.5px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+.tier-next { font-weight: 600; margin-top: 4px; }
+.tier-ladder { margin-top: 8px; }
+.tier-ladder summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; color: var(--accent); }
+.tier-ladder ol { list-style: none; padding: 0; margin: 6px 0 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(6, auto); grid-auto-flow: column; gap: 2px 14px; }
+.tier-ladder li { display: flex; justify-content: space-between; padding: 2px 6px; border-radius: 6px; font-size: 0.85rem; }
+.tier-ladder li.done { color: var(--muted); }
+.tier-ladder li.on { background: var(--accent-soft); color: var(--accent); font-weight: 800; }
 .pin-line a { color: inherit; }
 .device-list li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); padding: 8px 0; }
 .device-list .row-btns { margin: 0; }

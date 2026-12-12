@@ -25,6 +25,7 @@ supabase/schema.sql              base tables (⚠ re-running WIPES data: never o
 supabase/migrations/002..008     applied in order on prod (see "Deployed state")
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
+src/config/ranks.ts              "Stomach capacity" titles (passport list) + dumpling thresholds, shown in the feed
 src/components/                  Account, Admin, Bingo, DumplingForm, Feed, FieldInput, Framed (passport corners),
                                  Home, Md (markdown), Photo, PhotoInput, DebugPanel
 src/lib/                         appState (freeze), bingo, geo, live (realtime), photos, session (PIN auth),

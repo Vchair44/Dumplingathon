@@ -10,6 +10,7 @@ import { BoardViewer, PinLine } from './Bingo';
 import { DumplingForm, type EditSeed } from './DumplingForm';
 import { Photo } from './Photo';
 import { Md } from './Md';
+import { STOMACH_TIERS, stomachTier } from '../config/ranks';
 
 const FEED_LIMIT = 60;
 const FEED_TABLES = ['restaurant_visits', 'dumpling_entries', 'bingo_completions', 'bingo_boards', 'bingo_challenges', 'players'];
@@ -268,11 +269,13 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
       {person && (
         <section className="card person-card">
           <div className="card-head">
-            <strong>🥟 Dumpling rank {rankOf(person).value}</strong>
+            <strong>🥟 Dumpling rank {rankOf(person).value} · {stomachTier(rankOf(person).value).tier.name}</strong>
             <button type="button" className="link" onClick={() => setPerson(null)}>← everyone</button>
           </div>
           <div className="rankbar-big"><span style={{ width: `${Math.min(100, (rankOf(person).value / rankMax) * 100)}%` }} /></div>
           <div className="help">+1 for every dumpling eaten (denied ones don't count). Full bar = {rankMax}: 30, or the leader's count if higher.</div>
+          {(() => { const t = stomachTier(rankOf(person).value); return <div className="help tier-next">{t.next ? `${t.toNext} more to ${t.next.name}` : 'Top stomach capacity reached. Yes.'}</div>; })()}
+          <TierLadder value={rankOf(person).value} />
         </section>
       )}
       <div className="feed-filters">
@@ -344,13 +347,30 @@ function Avatar({ name }: { name: string }) {
 
 interface Rank { value: number; max: number }
 
-/** Player's dumpling rank: one step per counted dumpling, out of max(30, top player). */
+/** Player's dumpling rank: one step per counted dumpling, out of max(30, top player), plus their stomach-capacity title. */
 function RankBar({ value, max }: Rank) {
+  const { tier } = stomachTier(value);
   return (
-    <span className="rankbar" title={`Dumpling rank ${value} of ${max}`}>
+    <span className="rankbar" title={`Dumpling rank ${value} of ${max} · Stomach capacity: ${tier.name}`}>
       <span className="rankbar-track"><span className="rankbar-fill" style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></span>
       <span className="rankbar-num">🥟{value}</span>
+      <span className="rank-tier">{tier.name}</span>
     </span>
+  );
+}
+
+/** The whole stomach-capacity ladder, with the player's current title highlighted. */
+function TierLadder({ value }: { value: number }) {
+  const { tier } = stomachTier(value);
+  return (
+    <details className="tier-ladder">
+      <summary>Stomach capacity ranks</summary>
+      <ol>
+        {STOMACH_TIERS.map((t) => (
+          <li key={t.name} className={t === tier ? 'on' : value >= t.min ? 'done' : ''}><span>{t.name}</span><span className="help">{t.min}+</span></li>
+        ))}
+      </ol>
+    </details>
   );
 }
 
