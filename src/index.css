@@ -10,7 +10,7 @@
   --accent-soft: #fde4d4;
   --border: #eadfd3;
   --frame: #c8961e;      /* passport lattice corners (Framed.tsx): change freely */
-  --seal-ink: #0e3c6b;   /* passport navy, used for the alliance caption */
+  --seal-ink: #4f1220;   /* dark maroon (a shade below --bg): seal disc + alliance caption */
   --error: #b91c1c;
   --ok: #15803d;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -317,7 +317,7 @@ select { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border
 
 /* ---- Home hero: Intraplanetary Dumpling Alliance seal ---- */
 .hero { text-align: center; }
-.hero-seal { width: min(62vw, 230px); height: auto; aspect-ratio: 1; display: block; margin: 4px auto 10px; filter: drop-shadow(0 3px 8px rgba(14, 60, 107, 0.25)); }
+.hero-seal { width: min(62vw, 230px); height: auto; aspect-ratio: 1; display: block; margin: 4px auto 10px; filter: drop-shadow(0 3px 8px rgba(79, 18, 32, 0.3)); }
 .hero-caption { font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: 700; color: var(--seal-ink); font-size: 1.15rem; line-height: 1.25; margin: 0; }
 .hero-sub { margin: 4px 0 0; color: var(--muted); font-size: 0.85rem; }
 
