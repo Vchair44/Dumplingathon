@@ -42,6 +42,8 @@ visits = [
   {'id': 'v-ok', 'player_id': players[1]['id'], 'nickname': 'P1', 'restaurant_name': 'Kirin', 'location_text': 'Main St', 'lat': None, 'lng': None, 'notes': None, 'photo_path': P1_VISIT_PHOTO, 'extras': {}, 'excluded': False, 'created_at': iso(NOW() - dt.timedelta(minutes=5)), 'edited_at': None,
    'dumpling_entries': [{**entry('e-1', 'Pork XLB', 10, 5, ex={'flavor': 5}), 'photo_path': P1_ENTRY_PHOTO}, entry('e-2', 'Shumai', 2, 3, exc=True)]},
 ]
+# 010: P1 back at Kirin (already 3 there) -> scores 0; appended at runtime only for the S7 check
+KIRIN_AGAIN = {**visits[1], 'id': 'v-again', 'photo_path': None, 'notes': None, 'dumpling_entries': [entry('e-3', 'Pork XLB', 4, 4)]}
 board = None
 comps = []
 other_board = {'board_id': 'ob1', 'player_id': players[1]['id'], 'nickname': 'P1', 'numbers': list(range(20, 36)), 'excluded': False, 'completed': 5, 'bingos': 1, 'first_bingo_at': iso(NOW()), 'blackout_at': None, 'last_at': iso(NOW())}
@@ -93,8 +95,11 @@ async def rest(route):
         s = standings()
         if single: return await ok(next((x for x in s if 'board_id' in qs and x['board_id'] == qs['board_id'][0][3:]), None))
         return await ok(s)
-    if path == 'leaderboard': return await ok([{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': 29 if p is LONG else 30 - i * 3, 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None} for i, p in enumerate(players)])
+    if path == 'leaderboard': return await ok([{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': 29 if p is LONG else 30 - i * 3, 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None, 'score': 11 if p is LONG else 12 - i} for i, p in enumerate(players)])
     if path == 'players': return await ok(players)
+    # 010: a visit's share of the 3-per-restaurant cap; 2nd counted visit gets 0 to exercise the 'already 3 here' chip
+    if path == 'visit_scores': return await ok([{'visit_id': v['id'], 'scored': 0 if i == 1 else min(3, sum(e['count'] for e in v['dumpling_entries'] if not e['excluded']))}
+                                                for i, v in enumerate(x for x in visits if not x['excluded'])])
     if path == 'site_totals': return await ok({'total_dumplings': 1234, 'eaters': 8})
     if path == 'admin_devices': return await ok([{'id': 'd1', 'key_hash': 'ab12cd34' + '0'*56, 'label': 'Mac · Chrome', 'approved': True, 'revoked': False, 'created_at': iso(NOW()), 'last_seen': None},
                                                  {'id': 'd2', 'key_hash': 'ffee0011' + '0'*56, 'label': 'iPhone · Safari', 'approved': False, 'revoked': False, 'created_at': iso(NOW()), 'last_seen': None}])
@@ -193,9 +198,30 @@ async def main():
         print('M1 360 header/value alignment:', await pg.evaluate(ALIGN))
         await pg.screenshot(path='tests/e2e/shots/lb_expanded_dumplings_360.png')
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(200)
-        await pg.click('.lb-card.open button:has-text("Most unique")'); await pg.wait_for_timeout(200)
-        print('  unique sort first:', (await pg.locator('.lb-card.open .lb-rows li').first.inner_text()).replace('\n', ' '))
-        await pg.click('.lb-card.open button:has-text("Most eaten")')
+        print('S5 score-only board: switch gone:', await pg.locator('.lb-card.open button:has-text("Most unique")').count() == 0,
+              '| ranked by score:', [x.replace('\n', ' ') for x in (await pg.locator('.lb-card.open .lb-rows li').all_inner_texts())[:3]])
+        # S6 level-up chip in the header at phone widths: fits, no overlap with the countdown, nothing clipped off-screen
+        CHIP = '''() => { const c = document.querySelector('.account-chip').getBoundingClientRect(); const k = document.querySelector('.header-count'); const kb = k && k.getBoundingClientRect();
+            return {text: document.querySelector('.account-chip').innerText.replace(/\\n/g, ' | '), w: Math.round(c.width), h: Math.round(c.height), offscreen: c.right > innerWidth || c.left < 0,
+                    overlap: !!kb && c.right > kb.left && c.bottom > kb.top && kb.bottom > c.top}; }'''
+        await pg.evaluate('scrollTo(0, 0)')
+        for w in (390, 360, 320):
+            await pg.set_viewport_size({'width': w, 'height': 844}); await pg.wait_for_timeout(150)
+            print('S6 chip %d:' % w, await pg.evaluate(CHIP))
+            await pg.screenshot(path='tests/e2e/shots/header_level_%d.png' % w, clip={'x': 0, 'y': 0, 'width': w, 'height': 200})
+        # S6b very long nickname at 320: name ellipsizes, title + "to level up" stay visible, chip stays on screen
+        sess = await pg.evaluate("localStorage.getItem('dumplingathon.session')")
+        await pg.evaluate("s => { const o = JSON.parse(s); o.nickname = 'Bartholomew the Magnificent Dumpling Destroyer'; localStorage.setItem('dumplingathon.session', JSON.stringify(o)); }", sess)
+        await pg.reload(); await pg.wait_for_timeout(900)
+        print('S6b long nick 320:', await pg.evaluate(CHIP), '| name clipped:', await pg.locator('.account-chip .chip-name').evaluate('e => e.scrollWidth > e.clientWidth'),
+              '| tier visible:', await pg.locator('.account-chip .rank-tier').evaluate('e => { const r = e.getBoundingClientRect(), c = e.closest(".account-chip").getBoundingClientRect(); return r.right <= c.right && r.width > 0; }'))
+        await pg.screenshot(path='tests/e2e/shots/header_level_320_long.png', clip={'x': 0, 'y': 0, 'width': 320, 'height': 200})
+        await pg.evaluate("s => localStorage.setItem('dumplingathon.session', s)", sess)
+        visits.append(KIRIN_AGAIN)
+        await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.reload(); await pg.wait_for_timeout(900)
+        print('S7 scored chips in feed:', await pg.locator('.scored-chip').all_inner_texts(), '| denied post has chip:', await pg.locator('.post.denied .scored-chip').count())
+        await pg.locator('.scored-chip.zero').first.scroll_into_view_if_needed(); await pg.screenshot(path='tests/e2e/shots/feed_scored.png')
+        visits.remove(KIRIN_AGAIN)
         await bc.click(); await pg.wait_for_timeout(300)
         print('  expand bingo (one at a time): open:', await pg.locator('.lb-card.open').count(), await pg.locator('.lb-card.open').get_attribute('data-board'),
               '| rows:', await pg.locator('.lb-card.open .lb-rows li').count(), '| sub:', await pg.locator('.lb-card.open .lb-sub').first.inner_text())

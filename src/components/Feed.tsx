@@ -136,10 +136,10 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
   const [standings, setStandings] = useState<Standing[]>([]);
   const [names, setNames] = useState<Map<string, string>>(new Map());
   const [visits, setVisits] = useState<VisitRow[] | null>(null);
+  const [visitScores, setVisitScores] = useState<Map<string, number>>(new Map());
   const [squares, setSquares] = useState<Completion[]>([]);
   const [challenges, setChallenges] = useState<Map<number, Challenge>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'total' | 'unique'>('total');
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'visit' | 'square'>('all');
   const [person, setPerson] = useState<string | null>(null); // player's own feed
@@ -161,15 +161,16 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
 
   const load = useCallback(async () => {
     if (!supabase) return;
-    const [lb, st, pl, vs, sq, ch] = await Promise.all([
+    const [lb, st, pl, vs, sq, ch, sc] = await Promise.all([
       supabase.from('leaderboard').select('*'),
       supabase.from('bingo_standings').select('*'),
       supabase.from('players').select('id, nickname'),
       supabase.from('restaurant_visits').select(VISIT_SELECT).order('created_at', { ascending: false }).limit(FEED_LIMIT),
       supabase.from('bingo_completions').select(COMPLETION_COLS).eq('retracted', false).order('completed_at', { ascending: false }).limit(FEED_LIMIT),
       loadChallenges(),
+      supabase.from('visit_scores').select('visit_id, scored'),
     ]);
-    const err = lb.error ?? st.error ?? pl.error ?? vs.error ?? sq.error;
+    const err = lb.error ?? st.error ?? pl.error ?? vs.error ?? sq.error ?? sc.error;
     if (err) { setError(err.message); throw new Error(err.message); }
     setError(null);
     setLeaders(lb.data as LeaderRow[]);
@@ -178,6 +179,7 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
     setVisits(vs.data as unknown as VisitRow[]);
     setSquares(sq.data as Completion[]);
     setChallenges(ch);
+    setVisitScores(new Map((sc.data as { visit_id: string; scored: number }[]).map((r) => [r.visit_id, r.scored])));
   }, []);
   const status = useLiveRefresh(load, admin ? 'adminfeed' : 'feed', FEED_TABLES);
 
@@ -195,23 +197,19 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
     return m;
   }, [visits]);
   const nameOf = (id: string, fallback = '?') => names.get(id) ?? fallback;
-  // Dumpling rank: +1 per counted dumpling; scale = max(30, top player's total).
-  const totals = useMemo(() => new Map((leaders ?? []).map((r) => [r.player_id, r.total_dumplings])), [leaders]);
+  // Dumpling rank: +1 per scored dumpling (max 3 per restaurant, migration 010); scale = max(30, top score).
+  const totals = useMemo(() => new Map((leaders ?? []).map((r) => [r.player_id, r.score])), [leaders]);
   const rankMax = Math.max(RANK_SCALE_MIN, ...totals.values());
   const rankOf = (id: string): Rank => ({ value: totals.get(id) ?? 0, max: rankMax });
 
   // ---- leaderboards
-  // Collapsed card always ranks by total; the expanded view can switch to unique kinds.
-  const dSort = openBoard === 'dumplings' ? tab : 'total';
+  // Ranked by score only (scored dumplings, max 3 per restaurant).
   const dumplingRows: RankRow[] = (leaders ?? [])
-    .filter((r) => r.total_dumplings > 0)
-    .map((r) => {
-      const score = dSort === 'total' ? r.total_dumplings : r.unique_dumplings;
-      return {
-        key: r.player_id, name: r.nickname, me: r.player_id === playerId, onClick: () => showPerson(r.player_id),
-        sort: [-score], short: String(score), cells: [String(r.total_dumplings), String(r.unique_dumplings)],
-      };
-    })
+    .filter((r) => r.score > 0)
+    .map((r) => ({
+      key: r.player_id, name: r.nickname, me: r.player_id === playerId, onClick: () => showPerson(r.player_id),
+      sort: [-r.score], short: String(r.score), cells: [String(r.score)],
+    }))
     .sort((a, b) => a.sort[0] - b.sort[0] || a.name.localeCompare(b.name));
   const t = (s: string | null) => (s ? new Date(s).getTime() : 9e15);
   const bingoRows: RankRow[] = standings
@@ -251,14 +249,8 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
       {/* Admin view = moderation only: just the posts, no leaderboards. */}
       {!admin && <div className={`lb-grid ${openBoard ? 'has-open' : ''}`}>
         <LeaderCard board="dumplings" title="🥟 Dumplings" rows={dumplingRows} open={openBoard === 'dumplings'} onToggle={() => toggleBoard('dumplings')}
-          loading={leaders === null} empty="No dumplings yet. Be the first!" hint="Tap a player to see their posts."
-          cols={[{ label: 'Eaten', width: '3.6rem' }, { label: 'Unique', width: '3.8rem' }]}
-          controls={(
-            <div className="seg">
-              <button type="button" className={tab === 'total' ? 'on' : ''} onClick={() => setTab('total')}>Most eaten</button>
-              <button type="button" className={tab === 'unique' ? 'on' : ''} onClick={() => setTab('unique')}>Most unique</button>
-            </div>
-          )} />
+          loading={leaders === null} empty="No dumplings yet. Be the first!" hint="Score = dumplings eaten, max 3 per restaurant. Tap a player to see their posts."
+          cols={[{ label: 'Score', width: '3.6rem' }]} />
         <LeaderCard board="bingo" title="🎯 Bingo" rows={bingoRows} open={openBoard === 'bingo'} onToggle={() => toggleBoard('bingo')}
           empty="No bingo squares yet." hint="Tap a player to see their board."
           cols={[{ label: 'Bingos', width: '3.8rem' }, { label: 'Squares', width: '4.4rem' }]} />
@@ -271,11 +263,11 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
       {person && (
         <section className="card person-card">
           <div className="card-head">
-            <strong>🥟 Dumpling rank {rankOf(person).value} · {stomachTier(rankOf(person).value, rankMax).tier.name}</strong>
+            <strong>🥟 Score {rankOf(person).value} · {stomachTier(rankOf(person).value, rankMax).tier.name}</strong>
             <button type="button" className="link" onClick={() => setPerson(null)}>← everyone</button>
           </div>
           <div className="rankbar-big"><span style={{ width: `${Math.min(100, (rankOf(person).value / rankMax) * 100)}%` }} /></div>
-          <div className="help">+1 for every dumpling eaten (denied ones don't count). Full bar = {rankMax}: 30, or the leader's count if higher.</div>
+          <div className="help">+1 per dumpling eaten, max 3 per restaurant (denied ones don't count). Full bar = {rankMax}: 30, or the leader's score if higher.</div>
           {(() => { const t = stomachTier(rankOf(person).value, rankMax); return <div className="help tier-next">{t.next ? `${t.toNext} more to ${t.next.name}` : 'Top stomach capacity reached. Yes.'}</div>; })()}
           <TierLadder value={rankOf(person).value} scale={rankMax} />
         </section>
@@ -291,7 +283,7 @@ export function Feed({ playerId, admin, myCompletions, bingoOptions, onEdited }:
 
       {visits === null ? <p className="help">Loading…</p> : items.length === 0 ? <p className="help">Nothing here yet.</p> :
         items.map((it) => it.kind === 'visit' ? (
-          <VisitPost key={`v-${it.v.id}`} v={it.v} name={nameOf(it.v.player_id, it.v.nickname)} rank={rankOf(it.v.player_id)} mine={it.v.player_id === playerId}
+          <VisitPost key={`v-${it.v.id}`} v={it.v} scored={visitScores.get(it.v.id)} name={nameOf(it.v.player_id, it.v.nickname)} rank={rankOf(it.v.player_id)} mine={it.v.player_id === playerId}
             admin={admin} pending={pending} onDeny={deny} onEdit={() => setEditing(it.v)} onPerson={() => setPerson(it.v.player_id)} />
         ) : (
           <SquarePost key={`c-${it.c.id}`} c={it.c} name={nameOf(it.c.player_id)} rank={rankOf(it.c.player_id)} board={boardById.get(it.c.board_id)!}
@@ -353,7 +345,7 @@ interface Rank { value: number; max: number }
 function RankBar({ value, max }: Rank) {
   const { tier } = stomachTier(value, max);
   return (
-    <span className="rankbar" title={`Dumpling rank ${value} of ${max} · Stomach capacity: ${tier.name}`}>
+    <span className="rankbar" title={`Score ${value} of ${max} · Stomach capacity: ${tier.name}`}>
       <span className="rankbar-track"><span className="rankbar-fill" style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></span>
       <span className="rankbar-num">🥟{value}</span>
       <span className="rank-tier">{tier.name}</span>
@@ -367,7 +359,7 @@ function TierLadder({ value, scale }: { value: number; scale: number }) {
   return (
     <details className="tier-ladder">
       <summary>Stomach capacity ranks</summary>
-      <p className="help">Scaled to {scale} dumplings: {RANK_SCALE_MIN}, or the leader's count once someone passes it. Titles shift as the leader eats more.</p>
+      <p className="help">Scaled to a score of {scale}: {RANK_SCALE_MIN}, or the leader's score once someone passes it. Titles shift as the leader scores more.</p>
       <ol>
         {STOMACH_TIERS.map((t) => (
           <li key={t.name} className={t === tier ? 'on' : value >= tierMin(t, scale) ? 'done' : ''}><span>{t.name}</span><span className="help">{tierMin(t, scale)}+</span></li>
@@ -398,8 +390,8 @@ function Ratings({ e }: { e: EntryRow }) {
   );
 }
 
-function VisitPost({ v, name, rank, mine, admin, pending, onDeny, onEdit, onPerson }: {
-  v: VisitRow; name: string; rank: Rank; mine: boolean; admin?: boolean; pending: Set<string>;
+function VisitPost({ v, scored, name, rank, mine, admin, pending, onDeny, onEdit, onPerson }: {
+  v: VisitRow; scored: number | undefined; name: string; rank: Rank; mine: boolean; admin?: boolean; pending: Set<string>;
   onDeny: (table: string, id: string, next: boolean) => void; onEdit: () => void; onPerson: () => void;
 }) {
   const entries = v.dumpling_entries.filter((e) => !e.replaced);
@@ -417,6 +409,12 @@ function VisitPost({ v, name, rank, mine, admin, pending, onDeny, onEdit, onPers
         <div className="post-text">
           ate <strong>{v.excluded ? entries.reduce((s, e) => s + e.count, 0) : total}</strong> dumpling{total === 1 ? '' : 's'} at <strong>{v.restaurant_name}</strong>
           {v.location_text && <span className="help"> · {v.location_text}</span>}
+          {/* Score share of this visit (010 S2). No row = nothing counted (denied), so no chip. */}
+          {scored !== undefined && (
+            <span className={`scored-chip ${scored === 0 ? 'zero' : ''}`} title="Max 3 scored dumplings per restaurant, per player">
+              {scored === 0 ? '0 scored · already 3 here' : `+${scored} scored`}
+            </span>
+          )}
         </div>
         {v.excluded && <div className="denied-tag">✗ Denied by the hosts</div>}
         {v.notes && <p className="post-note">{v.notes}</p>}

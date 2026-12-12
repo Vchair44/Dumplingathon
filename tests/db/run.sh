@@ -34,3 +34,4 @@ psql -q -d $DB -c "set role anon" -c "select cardinality(numbers) from bingo_loc
 run tests/db/test_totals_pins_devices.sql
 run tests/db/test_photo_thumbs.sql
 run tests/db/test_game_window.sql
+run tests/db/test_scoring.sql

@@ -5,6 +5,7 @@ export interface LeaderRow {
   unique_dumplings: number;
   visits: number;
   last_counted_at: string | null;
+  score: number;            // 010: scored dumplings, max 3 per restaurant (ranks use this)
 }
 
 export interface EntryRow {

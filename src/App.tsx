@@ -12,7 +12,7 @@ import { debugEnabled, debugLog } from './lib/debug';
 import { useRoute } from './lib/router';
 import { useSession } from './lib/session';
 import { configError, SITE_LABEL } from './lib/supabase';
-import { useSiteTotal } from './lib/totals';
+import { levelOf, useScoreboard } from './lib/totals';
 
 // Header counter verb: picked once per page load (module scope), so it changes on reload
 // but never flickers while the total updates live.
@@ -29,7 +29,8 @@ export default function App() {
   const [success, setSuccess] = useState<string | null>(null);
   const [preselect, setPreselect] = useState<{ position: number; nonce: number } | null>(null);
   const options = bingoOptions(my);
-  const total = useSiteTotal();
+  const scores = useScoreboard();
+  const total = scores?.total ?? null;
 
   if (route === 'admin') {
     return (
@@ -51,12 +52,12 @@ export default function App() {
       {SITE_LABEL && <div className="site-label">🧪 {SITE_LABEL} SITE: separate test database, not the real game</div>}
       <header className="top">
         <div className="top-row">
-          <AccountChip onOpen={() => setAccountOpen(true)} />
+          <AccountChip onOpen={() => setAccountOpen(true)} level={levelOf(scores, session?.playerId)} />
           <HeaderCountdown app={app} />
         </div>
         <div className="title-row">
           <h1>🥟 Winni's Dumplingathon</h1>
-          <span className="total-banner" title="Dumplings eaten by everyone">
+          <span className="total-banner" title="Scored dumplings, everyone combined (max 3 per restaurant per player)">
             <span className="total-num">{total === null ? '…' : total.toLocaleString()}</span>
             <small>Dumplings {TOTAL_VERB}</small>
           </span>

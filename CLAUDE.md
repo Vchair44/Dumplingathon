@@ -22,7 +22,7 @@ Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; m
 ## Layout
 ```
 supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
-supabase/migrations/002..008     applied in order on prod (see "Deployed state")
+supabase/migrations/002..010     applied in order on prod (see "Deployed state")
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
 src/config/ranks.ts              "Stomach capacity" titles (passport list) + dumpling thresholds, shown in the feed
@@ -72,6 +72,10 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   (purple banner). Run migrations on the test project first.
 - **Realtime:** components refetch on any change ("refetch, don't patch"); 30 s polling only while realtime is down.
 - Idempotent submits via `client_submission_id`.
+- **Scoring (migration 010):** score = counted dumplings, max 3 per restaurant per player (all visits; restaurant matched by
+  `restaurant_key()` = lower/trim/collapse spaces). Views only: `visit_scores` (visit's share, oldest visit first) and
+  `leaderboard.score`. Leaderboard, rank bars, stomach titles, header chip ("N to level up") and header total all use score;
+  posts show eaten + "N scored". Client never computes scores (`src/lib/totals.ts` reads them).
 
 ## Deployed state (verify with the user before assuming)
 - Prod DB has had schema.sql + migrations 002–005 applied, and the v5 code deployed (as of 12/11 night).
@@ -79,6 +83,7 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   not be applied/pushed yet.** 006 drops the old `bingo_mark(uuid,int,text,text)`, so the migration and the
   code push must happen together. Ask: "Did you run 006 and push v6?" before making changes that build on it.
 - 007 (photo thumbnails) + leaderboard tab were pushed 12/11; ask whether 007 ran.
+- 010 (scoring, UPDATE_scoring.md): run before pushing the code that reads `leaderboard.score`. Ask whether 010 ran.
 - 008 (game window) + markdown + branding + test-site support: delivered in UPDATE_window_markdown_brand.md;
   008 and the push must go together. Ask whether 008 ran and whether the test site exists yet.
 - Device enrollment: the user plans to enroll 6 devices (theirs, Winni's, and the brother's laptop and phone), then lock.

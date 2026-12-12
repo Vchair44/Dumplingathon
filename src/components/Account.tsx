@@ -1,11 +1,16 @@
 import { useState } from 'react';
 import { enter, rename, signOut, useSession } from '../lib/session';
+import type { Level } from '../lib/totals';
 
-export function AccountChip({ onOpen }: { onOpen: () => void }) {
+/** Header chip: nickname + stomach-capacity title, and how far to the next title ("level up"). */
+export function AccountChip({ onOpen, level }: { onOpen: () => void; level: Level | null }) {
   const s = useSession();
+  if (!s) return <button type="button" className="account-chip signed-out" onClick={onOpen}>Sign in</button>;
   return (
-    <button type="button" className={`account-chip ${s ? '' : 'signed-out'}`} onClick={onOpen}>
-      {s ? <>👤 {s.nickname}</> : 'Sign in'}
+    <button type="button" className="account-chip" onClick={onOpen}
+      title={level ? `Score ${level.score} · Stomach capacity: ${level.tier.name}` : undefined}>
+      <span className="chip-line"><span className="chip-name">👤 {s.nickname}</span>{level && <span className="rank-tier">{level.tier.name}</span>}</span>
+      {level && <span className="chip-next">{level.next ? `${level.toNext} to level up` : 'Max level'}</span>}
     </button>
   );
 }
