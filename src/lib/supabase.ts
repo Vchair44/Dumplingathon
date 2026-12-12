@@ -53,3 +53,15 @@ export function photoUrl(path: string | null | undefined): string | null {
   if (!path || !supabase) return null;
   return supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
 }
+
+// T1: every photo <player>/<uuid>.jpg may have a thumbnail <player>/<uuid>_t.jpg
+// (≤640px, ~30–60 KB). DB rows only ever reference the full path (the
+// photo_path CHECK rejects "_t"); the thumbnail is found by this naming rule.
+export function thumbPath(path: string): string {
+  return path.replace(/\.jpg$/, '_t.jpg');
+}
+
+/** Thumbnail URL. May 404 (older photos, or the thumb upload failed): see <Photo>, which falls back. */
+export function thumbUrl(path: string | null | undefined): string | null {
+  return path ? photoUrl(thumbPath(path)) : null;
+}

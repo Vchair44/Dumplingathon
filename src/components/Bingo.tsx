@@ -8,7 +8,8 @@ import { debugLog } from '../lib/debug';
 import { mapsLink, usePinDrop } from '../lib/geo';
 import { useLiveRefresh } from '../lib/live';
 import { getUploadsInFlight, subscribeUploads } from '../lib/photos';
-import { photoUrl, supabase } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
+import { Photo } from './Photo';
 import { FrozenNotice } from './Home';
 import { PhotoInput } from './PhotoInput';
 
@@ -215,7 +216,6 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
     try { await fn(); await onChanged(marked); } catch (e) { setError((e as Error).message); setBusy(false); }
   };
 
-  const p = photoUrl(completion?.photo_path);
   const denied = !!completion?.excluded;
   const done = !!completion && !denied;
 
@@ -256,7 +256,7 @@ function SquareSheet({ playerId, position, challenge, completion, onClose, onLog
         {done && (
           <>
             <div className="banner ok-banner">✓ Done at {clock(completion!.completed_at)}{completion!.dumpling_entry_id ? ' (with a logged dumpling)' : ''}</div>
-            {p && <img className="feed-photo" src={p} alt="" />}
+            {completion!.photo_path && <Photo path={completion!.photo_path} className="feed-photo" />}
             {completion!.note && <p className="help">{completion!.note}</p>}
             <PinLine c={completion!} />
             <button type="button" className={confirmUnmark ? 'primary wide danger-bg' : 'secondary wide'} disabled={busy}
@@ -311,11 +311,10 @@ export function BoardViewer({ standing, challenges, onClose }: { standing: Stand
         {done.length > 0 && (
           <ul className="feed-entries">
             {done.map((c) => {
-              const ph = photoUrl(c.photo_path);
               const n = standing.numbers[c.position];
               return (
                 <li key={c.id}>
-                  {ph ? <a href={ph} target="_blank" rel="noreferrer"><img src={ph} alt="" loading="lazy" /></a> : <div className="no-photo">🎯</div>}
+                  {c.photo_path ? <Photo path={c.photo_path} /> : <div className="no-photo">🎯</div>}
                   <div>
                     <div><strong>#{n}</strong> {challenges.get(n)?.text}</div>
                     <div className="help">{clock(c.completed_at)}{c.note ? ` · ${c.note}` : ''}</div>

@@ -4,10 +4,11 @@ import { COMPLETION_COLS, loadChallenges, type Challenge, type Completion, type 
 import { debugLog } from '../lib/debug';
 import type { FormValues } from '../lib/formModel';
 import { timeAgo, useLiveRefresh, type LiveStatus } from '../lib/live';
-import { photoUrl, supabase } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
 import { VISIT_SELECT, type EntryRow, type LeaderRow, type VisitRow } from '../lib/types';
 import { BoardViewer, PinLine } from './Bingo';
 import { DumplingForm, type EditSeed } from './DumplingForm';
+import { Photo } from './Photo';
 
 const FEED_LIMIT = 60;
 const FEED_TABLES = ['restaurant_visits', 'dumpling_entries', 'bingo_completions', 'bingo_boards', 'bingo_challenges', 'players'];
@@ -381,7 +382,6 @@ function VisitPost({ v, name, rank, mine, admin, pending, onDeny, onEdit, onPers
   const counted = v.excluded ? [] : entries.filter((e) => !e.excluded);
   const total = counted.reduce((s, e) => s + e.count, 0);
   const anyDenied = v.excluded || entries.some((e) => e.excluded);
-  const vPhoto = photoUrl(v.photo_path);
   return (
     <article className={`post ${v.excluded ? 'denied' : ''}`}>
       <button type="button" className="avatar-btn" onClick={onPerson}><Avatar name={name} /></button>
@@ -396,13 +396,12 @@ function VisitPost({ v, name, rank, mine, admin, pending, onDeny, onEdit, onPers
         </div>
         {v.excluded && <div className="denied-tag">✗ Denied by the hosts</div>}
         {v.notes && <p className="post-note">{v.notes}</p>}
-        {vPhoto && <a href={vPhoto} target="_blank" rel="noreferrer"><img className="feed-photo" src={vPhoto} alt="" loading="lazy" /></a>}
+        {v.photo_path && <Photo path={v.photo_path} className="feed-photo" />}
         <ul className="feed-entries">
           {entries.map((e) => {
-            const p = photoUrl(e.photo_path);
             return (
               <li key={e.id} className={e.excluded ? 'denied' : ''}>
-                {p ? <a href={p} target="_blank" rel="noreferrer"><img src={p} alt="" loading="lazy" /></a> : <div className="no-photo">🥟</div>}
+                {e.photo_path ? <Photo path={e.photo_path} /> : <div className="no-photo">🥟</div>}
                 <div className="grow">
                   <div className="strike"><strong>{e.name}</strong> × {e.count}</div>
                   <Ratings e={e} />
@@ -428,7 +427,6 @@ function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pen
   const n = board.numbers[c.position];
   const linkedDenied = !!linked && (linked.e.excluded || linked.e.replaced || linked.v.excluded);
   const denied = c.excluded || board.excluded || linkedDenied;
-  const p = photoUrl(c.photo_path);
   return (
     <article className={`post square ${denied ? 'denied' : ''}`}>
       <button type="button" className="avatar-btn" onClick={onPerson}><Avatar name={name} /></button>
@@ -447,7 +445,7 @@ function SquarePost({ c, name, rank, board, challenges, linked, mine, admin, pen
         )}
         {c.note && <p className="post-note">{c.note}</p>}
         <PinLine c={c} />
-        {p && <a href={p} target="_blank" rel="noreferrer"><img className="feed-photo" src={p} alt="" loading="lazy" /></a>}
+        {c.photo_path && <Photo path={c.photo_path} className="feed-photo" />}
       </div>
     </article>
   );

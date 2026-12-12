@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { uploadPhoto } from '../lib/photos';
-import { photoUrl } from '../lib/supabase';
+import { Photo } from './Photo';
 
 interface Props {
   id: string;
@@ -49,11 +49,10 @@ export function PhotoInput({ id, value, playerId, onChange }: Props) {
     }
   };
 
-  const shown = preview ?? photoUrl(value);
 
   return (
     <div className="photo-input">
-      {shown && <img src={shown} alt="" className="photo-preview" />}
+      {preview ? <img src={preview} alt="" className="photo-preview" /> : value && <Photo path={value} className="photo-preview" link={false} />}
       <label htmlFor={id} className={`secondary photo-btn ${state.kind === 'working' ? 'busy' : ''}`}>
         {state.kind === 'working' ? 'Uploading…' : value ? '📷 Replace photo' : '📷 Take / choose photo'}
       </label>
