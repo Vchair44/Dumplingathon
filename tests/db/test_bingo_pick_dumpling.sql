@@ -5,8 +5,8 @@ begin;
 update app_settings set frozen = false, open_at = null, close_at = null;
 update bingo_challenges set requires_dumpling = (number in (17, 18)) where number between 17 and 19;
 set local role anon;
-select player_enter('Pick Tester', '1357', true)->>'token' as tok \gset
-select player_enter('Pick Other', '2468', true)->>'token' as tok2 \gset
+select player_enter('Pick Tester', '135700', true)->>'token' as tok \gset
+select player_enter('Pick Other', '246800', true)->>'token' as tok2 \gset
 select cardinality(numbers) as board from bingo_lock_board(:'tok', array[17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32]);
 select cardinality(numbers) as board2 from bingo_lock_board(:'tok2', array[17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32]);
 

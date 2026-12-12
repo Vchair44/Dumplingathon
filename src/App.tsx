@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { AccountChip, AccountSheet, SignInPrompt } from './components/Account';
+import { useEffect, useState } from 'react';
+import { AccountChip, AccountSheet, PinUpgradeSheet, SignInPrompt } from './components/Account';
 import { Admin } from './components/Admin';
 import { Bingo } from './components/Bingo';
 import { DebugPanel } from './components/DebugPanel';
@@ -10,7 +10,7 @@ import { useAppState } from './lib/appState';
 import { useMyBingo } from './lib/bingo';
 import { debugEnabled, debugLog } from './lib/debug';
 import { useRoute } from './lib/router';
-import { useSession } from './lib/session';
+import { checkPinStatus, useSession } from './lib/session';
 import { configError, SITE_LABEL } from './lib/supabase';
 import { levelOf, useScoreboard } from './lib/totals';
 
@@ -24,6 +24,9 @@ export default function App() {
   const route = useRoute();
   const app = useAppState();
   const session = useSession();
+  // C3: on load / new sign-in, ask the server whether this player still has a short PIN (shows PinUpgradeSheet).
+  const token = session?.token;
+  useEffect(() => { if (token) void checkPinStatus(); }, [token]);
   const my = useMyBingo(session?.playerId ?? null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
@@ -114,6 +117,7 @@ export default function App() {
       )}
 
       {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} />}
+      <PinUpgradeSheet />
       {debugEnabled && <DebugPanel playerId={session?.playerId ?? null} nickname={session?.nickname ?? ''} />}
     </main>
   );

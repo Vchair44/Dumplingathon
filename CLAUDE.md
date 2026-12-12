@@ -22,7 +22,7 @@ Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; m
 ## Layout
 ```
 supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
-supabase/migrations/002..011     applied in order on prod (see "Deployed state"; 009 may run after 010)
+supabase/migrations/002..012     applied in order on prod (see "Deployed state"; 009 may run after 010)
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
 src/config/ranks.ts              "Stomach capacity" titles (passport list) + dumpling thresholds, shown in the feed
@@ -50,12 +50,14 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   a word from `public.banned_words` (no client access; `word` = whole word, `prefix` = starts with; leetspeak,
   spacing, repeats and `*` masking normalised by `_profanity_norm`). Only changed columns are checked on UPDATE.
   No client-side copy of the list: the server error ("Please keep it family friendly: …") is shown as is.
-- **Accounts = nickname + 4-digit PIN** (`player_enter`). Nicknames unique case-insensitively. PIN bcrypt hashes
+- **Accounts = nickname + PIN, 6–12 digits** (`player_enter`; 012: set PINs need 6–12, sign-in still accepts old 4-digit
+  ones; `player_secrets.pin_short` players get a blocking "pick a new PIN" sheet and `_player_from_token` rejects their
+  writes until `player_change_pin`). Nicknames unique case-insensitively. PIN bcrypt hashes
   live in `player_secrets` (no client access). Sign-in returns a session token kept in localStorage; **every
   player write takes `p_token`** and the server derives the player. 5 wrong PINs → 5 min lock. Legacy players
   without a PIN are claimed by first sign-in. No device info is stored for players.
 - **Single write paths are SECURITY DEFINER RPCs**: `submit_visit`, `edit_visit`, `bingo_lock_board`,
-  `bingo_mark`, `bingo_edit_square`, `bingo_unmark`, `player_enter/rename/sign_out`, `admin_set_pin`, `admin_rename_player`,
+  `bingo_mark`, `bingo_edit_square`, `bingo_unmark`, `player_enter/rename/sign_out`, `player_change_pin` (+ read-only `player_pin_status`), `admin_set_pin`, `admin_rename_player`,
   `admin_register_device`. Clients can't write tables directly (except admins: `excluded` and settings columns).
 - **Game window** (migration 008, `app_settings.frozen/open_at/close_at`): live = !frozen && (open_at null or
   passed) && (close_at null or not reached), on the server clock (`game_is_live()`). `flip_at` is legacy/unused. Triggers block all player inserts/updates while frozen; admins are exempt. Reads are never blocked.
@@ -94,6 +96,7 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   not be applied/pushed yet.** 006 drops the old `bingo_mark(uuid,int,text,text)`, so the migration and the
   code push must happen together. Ask: "Did you run 006 and push v6?" before making changes that build on it.
 - 007 (photo thumbnails) + leaderboard tab were pushed 12/11; ask whether 007 ran.
+- 012 (PINs 6–12 digits, UPDATE_pin6.md): push the code, then run 012 right after. Ask whether 012 ran.
 - 010 (scoring, UPDATE_scoring.md): run before pushing the code that reads `leaderboard.score`. Ask whether 010 ran.
 - 011 (bingo: pick a posted dumpling, UPDATE_bingo_pick.md): needs 009; run before pushing (new client calls `bingo_mark_dumpling`).
 - 008 (game window) + markdown + branding + test-site support: delivered in UPDATE_window_markdown_brand.md;

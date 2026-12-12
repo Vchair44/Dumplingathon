@@ -27,7 +27,9 @@ SIG = {'player_enter': {'p_nickname','p_pin','p_create'}, 'player_rename': {'p_t
        'bingo_edit_square': {'p_token','p_position','p_photo_path','p_note','p_photo_blur'},
        'bingo_mark_dumpling': {'p_token','p_position','p_entry_id'},
        'bingo_unmark': {'p_token','p_position'}, 'get_app_state': set(), 'is_admin': set(), 'player_sign_out': {'p_token'},
-       'admin_set_pin': {'p_player_id','p_pin'}, 'admin_rename_player': {'p_player_id','p_nickname'}}
+       'admin_set_pin': {'p_player_id','p_pin'}, 'admin_rename_player': {'p_player_id','p_nickname'},
+       'player_pin_status': {'p_token'}, 'player_change_pin': {'p_token','p_new_pin'}}
+PIN = {'short': False}  # 012: does the signed-in player still have a legacy short PIN?
 calls, bad = [], []
 hdr = {'player': set(), 'admin': set()}
 PHASE = {'p': 'player'}
@@ -85,6 +87,10 @@ async def rest(route):
             c = next(c for c in comps if c['position'] == args['p_position'])
             c.update(photo_path=args['p_photo_path'], photo_blur=args['p_photo_blur'], note=args['p_note'])
             return await ok(c['id'])
+        if fn == 'player_pin_status': return await ok({'ok': True, 'pin_upgrade': PIN['short']})
+        if fn == 'player_change_pin':
+            if not re.fullmatch(r'[0-9]{6,12}', args['p_new_pin']): return await ok({'ok': False, 'error': 'PIN must be 6–12 digits.'})
+            PIN['short'] = False; return await ok({'ok': True})
         if fn == 'player_enter':
             if not args['p_create']: return await ok({'ok': False, 'status': 'new', 'nickname': args['p_nickname']})
             return await ok({'ok': True, 'status': 'created', 'token': 'tok-1', 'player_id': TESS, 'nickname': 'Tess'})
@@ -154,10 +160,26 @@ async def main():
         S['frozen'] = False; S['open_at'] = None
         await pg.goto(BASE + '/#log'); await pg.wait_for_timeout(1800)
         print('2 log prompt:', await pg.locator('text=Pick a nickname to post dumplings').count())
+        # PIN1 (012): a 4-digit PIN may be tried (old accounts) but can't create a new account
         await pg.click('text=Choose nickname'); await pg.fill('#acc-nick', 'Tess'); await pg.fill('#acc-pin', '1234'); await pg.click('button:has-text("Play")'); await pg.wait_for_timeout(500)
+        print('PIN1 4-digit create: warning:', await pg.locator('text=New PINs need 6–12 digits').count(), '| create disabled:', await pg.locator('button', has_text='Create "Tess"').is_disabled(),
+              '| pin maxlength:', 12, '| creates sent:', len([c for c in calls if c[0] == 'player_enter' and c[1]['p_create']]))
+        await pg.click('button:has-text("go back")'); await pg.fill('#acc-pin', '1234567890123'); print('PIN1 13 digits trimmed to:', len(await pg.input_value('#acc-pin')))
+        await pg.fill('#acc-pin', '123456'); await pg.click('button:has-text("Play")'); await pg.wait_for_timeout(500)
         print('  confirm shown:', await pg.locator('text=Create "Tess"').count())
         await pg.click('text=Create "Tess"'); await pg.wait_for_timeout(1700)
         print('  chip after sign-in:', await pg.locator('.account-chip').inner_text())
+        # PIN2 (012): a signed-in player with a legacy short PIN gets a blocking sheet on load, at phone widths
+        PIN['short'] = True; await pg.set_viewport_size({'width': 320, 'height': 700}); await pg.reload(); await pg.wait_for_timeout(1200)
+        sh = pg.locator('.sheet[aria-label="Pick a new PIN"]')
+        print('PIN2 upgrade sheet shown:', await sh.count(), '| no close btn:', await sh.locator('button:has-text("close")').count() == 0,
+              '| fits 320:', await sh.evaluate('e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }'))
+        await pg.fill('#pin-new', '12345'); await pg.fill('#pin-again', '12345'); print('PIN2 5 digits -> save disabled:', await sh.locator('button[type=submit]').is_disabled())
+        await pg.fill('#pin-new', '246813'); await pg.fill('#pin-again', '246812'); print('PIN2 mismatch -> disabled:', await sh.locator('button[type=submit]').is_disabled(), '| hint:', await sh.locator('text=don\'t match').count())
+        await pg.screenshot(path='tests/e2e/shots/pin_upgrade_320.png')
+        await pg.fill('#pin-again', '246813'); await sh.locator('button[type=submit]').click(); await pg.wait_for_timeout(500)
+        print('PIN2 saved: change args:', [c[1]['p_new_pin'] for c in calls if c[0] == 'player_change_pin'], '| sheet gone:', await sh.count() == 0, '| still signed in:', await pg.locator('.account-chip').inner_text())
+        await pg.set_viewport_size({'width': 390, 'height': 844})
         # F4 frozen: the form stays visible and fillable, only Submit is greyed out (checked at phone widths)
         S['frozen'] = True; await pg.reload(); await pg.wait_for_timeout(1500)
         for w in (390, 320):

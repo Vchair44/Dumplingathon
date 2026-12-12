@@ -4,7 +4,7 @@ update app_settings set frozen=false, flip_at=null, admin_enrollment_open=true;
 select (select total_dumplings from site_totals) = (select sum(total_dumplings) from leaderboard) as total_ok, (select total_dumplings from site_totals) total;
 \echo == P1 bingo pin
 set role anon;
-select (player_enter('Form Tester','2468')->>'token') as tok \gset
+select (player_enter('Form Tester','246800')->>'token') as tok \gset
 select bingo_mark(:'tok', 6, null, 'here', 37.7749, -122.4194, '123 Market St, San Francisco') is not null as pinned;
 select bingo_mark(:'tok', 7, null, null, 37.7, null, null);
 select bingo_mark(:'tok', 8, null, null) is not null as no_pin_ok;
@@ -26,7 +26,7 @@ select is_admin() as with_B;
 update restaurant_visits set excluded = true;
 select count(*) devices_visible_to_B from admin_devices;
 update app_settings set admin_enrollment_open = true;
-select admin_set_pin((select id from players limit 1), '1111');
+select admin_set_pin((select id from players limit 1), '111100');
 \echo == approved A approves B; then B works; A revokes B -> B blocked
 select set_config('request.headers', '{"x-admin-device":"devA-0123456789abcdef0123456789abcdef"}', false) is not null;
 update admin_devices set approved = true where label = 'Stranger' returning label, approved;

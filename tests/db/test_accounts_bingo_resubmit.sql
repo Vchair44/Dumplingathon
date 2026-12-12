@@ -5,21 +5,21 @@ set role anon;
 select * from player_secrets; select * from player_sessions;
 select submit_visit('11111111-1111-1111-1111-111111111111','x','eeeeeeee-0000-0000-0000-0000000000a1','{}','[]');
 \echo == enter: new nickname -> status new; create; duplicate case-insensitive -> wrong PIN; claim legacy
-select player_enter('Ayla', '1234') ->> 'status' as s1;
-select player_enter('Ayla', '1234', true) ->> 'status' as s2;
-select player_enter('  AYLA ', '9999') ->> 'error' as wrong_pin;
-select player_enter('ayla', '1234') ->> 'status' as s3;
-select player_enter('Vish', '4321') ->> 'status' as legacy_claim;
-select player_enter('Vish', '0000') ->> 'ok' as other_cant_steal;
+select player_enter('Ayla', '123400') ->> 'status' as s1;
+select player_enter('Ayla', '123400', true) ->> 'status' as s2;
+select player_enter('  AYLA ', '999900') ->> 'error' as wrong_pin;
+select player_enter('ayla', '123400') ->> 'status' as s3;
+select player_enter('Vish', '432100') ->> 'status' as legacy_claim;
+select player_enter('Vish', '000000') ->> 'ok' as other_cant_steal;
 select player_enter('Bad', '12a4') ->> 'error' as bad_pin;
 \echo == A4 lockout after 5 wrong
-select count(*) filter (where (player_enter('Ayla','0000')->>'ok')::bool) from generate_series(1,5);
-select player_enter('Ayla', '1234') ->> 'error' as locked_even_with_right_pin;
+select count(*) filter (where (player_enter('Ayla','000000')->>'ok')::bool) from generate_series(1,5);
+select player_enter('Ayla', '123400') ->> 'error' as locked_even_with_right_pin;
 reset role;
 update player_secrets set locked_until = null where player_id = (select id from players where nickname='Ayla');
 set role anon;
 \echo == token flows
-select (player_enter('Ayla','1234')->>'token')::uuid as tok \gset
+select (player_enter('Ayla','123400')->>'token')::uuid as tok \gset
 select player_rename(:'tok', 'vish') ->> 'error' as rename_taken;
 select player_rename(:'tok', 'Ayla B') ->> 'nickname' as renamed;
 \echo == bad token rejected
@@ -54,7 +54,7 @@ select completed, bingos from bingo_standings where nickname='Ayla B';
 reset role; reset request.jwt.claim.sub;
 set role anon;
 \echo == other player cannot edit it
-select (player_enter('Ayla2','5555',true)->>'token')::uuid as tok2 \gset
+select (player_enter('Ayla2','555500',true)->>'token')::uuid as tok2 \gset
 select edit_visit(:'tok2', :'visit', '{"restaurant_name":"Kirin"}', '[{"name":"x","count":1,"final_rating":1}]');
 \echo == owner resubmits (fewer dumplings, still linked) -> counts again, old entries replaced not deleted
 select edit_visit(:'tok', :'visit', '{"restaurant_name":"Kirin (fixed)"}', '[{"name":"Pork XLB","count":4,"final_rating":5,"bingo_position":0}]') = :'visit' as same_id;
@@ -71,17 +71,17 @@ select set_config('request.headers', '{"x-admin-device":"test-device-0123456789a
 update bingo_completions set excluded = true where position = 1 and player_id = (select id from players where nickname='Ayla B');
 select completed from bingo_standings where nickname='Ayla B';
 \echo == admin_set_pin + admin_rename, and anon cannot
-select admin_set_pin((select id from players where nickname='Ayla B'), '7777');
+select admin_set_pin((select id from players where nickname='Ayla B'), '777700');
 select admin_rename_player((select id from players where nickname='Ayla B'), 'Ayla');
 reset role; reset request.jwt.claim.sub;
 set role anon;
 select bingo_mark(:'tok', 1, null, 'again');
-select (player_enter('Ayla','7777')->>'token')::uuid as tok \gset
+select (player_enter('Ayla','777700')->>'token')::uuid as tok \gset
 select bingo_mark(:'tok', 1, null, 'again') is not null as remarked;
 select completed from bingo_standings where nickname='Ayla';
-select admin_set_pin((select id from players where nickname='Ayla'), '0000');
+select admin_set_pin((select id from players where nickname='Ayla'), '000000');
 \echo == frozen: enter still works (can sign in before the game), submissions blocked
 reset role; update app_settings set frozen = true, flip_at = null; set role anon;
-select player_enter('Early','1111',true)->>'status' as early_signup;
+select player_enter('Early','111100',true)->>'status' as early_signup;
 select submit_visit(:'tok','eeeeeeee-0000-0000-0000-0000000000a9','{"restaurant_name":"Z"}','[{"name":"a","count":1,"final_rating":3}]');
 reset role; update app_settings set frozen = false;

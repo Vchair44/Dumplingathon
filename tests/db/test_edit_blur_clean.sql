@@ -11,9 +11,9 @@ select k, _profanity_hit(k) as hit from (values
 
 \echo == C1 nickname: new dirty name -> family-friendly error; clean -> ok
 set role anon;
-select player_enter('Shit Lord', '1111', true)->>'error' as dirty_create;
-select (player_enter('Clean Tester', '1357', true)->>'ok') as clean_create;
-select (player_enter('Clean Tester', '1357')->>'token') as tok \gset
+select player_enter('Shit Lord', '111100', true)->>'error' as dirty_create;
+select (player_enter('Clean Tester', '135700', true)->>'ok') as clean_create;
+select (player_enter('Clean Tester', '135700')->>'token') as tok \gset
 select player_rename(:'tok', 'B1tch') as dirty_rename;
 reset role;
 
@@ -64,7 +64,7 @@ select v.restaurant_name, v.notes, e.name, e.count from restaurant_visits v join
 
 \echo == E1 someone else cannot edit it -> not yours error
 set role anon;
-select (player_enter('Form Tester','2468')->>'token') as tok2 \gset
+select (player_enter('Form Tester','246800')->>'token') as tok2 \gset
 select edit_visit(:'tok2', :'vid', '{"restaurant_name":"Hijack"}', '[{"name":"pork","count":1,"final_rating":1}]');
 reset role;
 

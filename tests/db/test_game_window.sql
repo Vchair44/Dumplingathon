@@ -37,7 +37,7 @@ select (get_app_state()::jsonb) ? 'open_at', (get_app_state()::jsonb) ? 'close_a
 \echo == S3 enforcement follows the window: closed -> frozen error; open -> marked
 update app_settings set frozen = false, open_at = now() + interval '1 hour', close_at = null;
 set role anon;
-select (player_enter('Form Tester','2468')->>'token') as tok \gset
+select (player_enter('Form Tester','246800')->>'token') as tok \gset
 select bingo_mark(:'tok', 9, null, 'too early') is not null as marked_early;
 reset role;
 update app_settings set open_at = now() - interval '1 minute';

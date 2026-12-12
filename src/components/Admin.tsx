@@ -399,7 +399,7 @@ function PlayersAdmin() {
                 <strong>{p.nickname}</strong>
                 <span className="row-btns">
                   <button type="button" className="link" onClick={() => {
-                    const pin = window.prompt(`New 4-digit PIN for ${p.nickname}:`);
+                    const pin = window.prompt(`New PIN for ${p.nickname} (6–12 digits):`);
                     if (pin !== null) void act('admin_set_pin', { p_player_id: p.id, p_pin: pin.trim() }, `PIN for ${p.nickname} reset.`);
                   }}>reset PIN</button>
                   <button type="button" className="link" onClick={() => {
