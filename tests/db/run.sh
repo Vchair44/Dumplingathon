@@ -27,8 +27,9 @@ $P -c "insert into players(id,nickname) values ('11111111-1111-1111-1111-1111111
    -c "insert into auth.users values ('99999999-9999-9999-9999-999999999999','me@x.com')" \
    -c "insert into admins values ('99999999-9999-9999-9999-999999999999')" \
    -c "update app_settings set frozen=false, flip_at=null"
-run() { echo; echo "######## $1"; psql -d $DB -tA -f "$1" 2>&1 | grep -v "^CONTEXT\|^PL/pgSQL\|^SQL statement\|^SET\|^RESET\|^UPDATE\|^LINE\|^HINT\|^INSERT\|^ \|^$" | sed "s#psql:$1:[0-9]*: ##"; }
+run() { echo; echo "######## $1"; psql -d $DB -tA -f "$1" 2>&1 | grep -v "^CONTEXT\|^PL/pgSQL\|^SQL statement\|^SET\|^RESET\|^BEGIN\|^ROLLBACK\|^DETAIL\|^UPDATE\|^LINE\|^HINT\|^INSERT\|^ \|^$" | sed "s#psql:$1:[0-9]*: ##"; }
 run tests/db/test_accounts_bingo_resubmit.sql
 # test_totals_pins_devices expects a player 'Form Tester' (PIN 2468) with a locked board.
 psql -q -d $DB -c "set role anon" -c "select cardinality(numbers) from bingo_lock_board((player_enter('Form Tester','2468',true)->>'token')::uuid, array[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16])" >/dev/null
 run tests/db/test_totals_pins_devices.sql
+run tests/db/test_photo_thumbs.sql

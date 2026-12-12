@@ -2,7 +2,8 @@ import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useState } from 'react';
 import { debugLog } from '../lib/debug';
 import { useLiveRefresh } from '../lib/live';
-import { ADMIN_DEVICE_KEY, photoUrl, supabase } from '../lib/supabase';
+import { ADMIN_DEVICE_KEY, supabase } from '../lib/supabase';
+import { Photo } from './Photo';
 import { Feed, LiveDot } from './Feed';
 import { clock, COMPLETION_COLS, loadChallenges, type Challenge, type Completion } from '../lib/bingo';
 import { computeLive, formatWhen, type AppSettings, type AppState } from '../lib/appState';
@@ -598,11 +599,10 @@ function BingoAdmin() {
             {marks.length === 0 ? <p className="help">No squares marked yet.</p> : (
               <ul className="feed-entries">
                 {marks.map((c) => {
-                  const p = photoUrl(c.photo_path);
                   const n = b.numbers[c.position];
                   return (
                     <li key={c.id} className={c.excluded ? 'is-excluded' : ''}>
-                      {p ? <a href={p} target="_blank" rel="noreferrer"><img src={p} alt="" loading="lazy" /></a> : <div className="no-photo">🎯</div>}
+                      {c.photo_path ? <Photo path={c.photo_path} /> : <div className="no-photo">🎯</div>}
                       <div className="grow">
                         <div><strong>#{n}</strong> {challenges.get(n)?.text}</div>
                         <div className="help">{clock(c.completed_at)}{c.note ? ` · ${c.note}` : ''}</div>

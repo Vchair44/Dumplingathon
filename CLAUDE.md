@@ -22,10 +22,10 @@ Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; m
 ## Layout
 ```
 supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
-supabase/migrations/002..006     applied in order on prod (see "Deployed state")
+supabase/migrations/002..007     applied in order on prod (see "Deployed state")
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
-src/components/                  Account, Admin, Bingo, DumplingForm, Feed, FieldInput, Home, PhotoInput, DebugPanel
+src/components/                  Account, Admin, Bingo, DumplingForm, Feed, FieldInput, Home, Photo, PhotoInput, DebugPanel
 src/lib/                         appState (freeze), bingo, geo, live (realtime), photos, session (PIN auth),
                                  submit, supabase (client + admin device key), totals, types, router, formModel, debug
 tests/db/run.sh                  throwaway Postgres w/ Supabase stubs → all migrations twice → invariant tests
@@ -60,6 +60,8 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Feed" tab) · `/
   are computed by views (`bingo_standings`), so exclusions recompute both ways. Squares can carry a pin + address.
 - **Photos:** optional, shrunk on-device to ≤1600px JPEG (~300–700 KB), path `photos/<player_id>/<uuid>.jpg`.
   Submit waits for uploads; the DB verifies that the photo exists and belongs to the player.
+  Each upload also stores a best-effort thumbnail `<uuid>_t.jpg` (≤640px, ~30–60 KB); rows never reference it
+  (photo_path CHECK rejects `_t`). Display photos only via `<Photo>` (thumb, falls back to full; tap = full).
 - **Realtime:** components refetch on any change ("refetch, don't patch"); 30 s polling only while realtime is down.
 - Idempotent submits via `client_submission_id`.
 
@@ -68,6 +70,7 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Feed" tab) · `/
 - **v6 (this repo state: migration 006 = site total, bingo pins, admin device allowlist) was delivered but may
   not be applied/pushed yet.** 006 drops the old `bingo_mark(uuid,int,text,text)`, so the migration and the
   code push must happen together. Ask: "Did you run 006 and push v6?" before making changes that build on it.
+- Migration 007 (photo thumbnails) is delivered with its code; order vs. push doesn't matter. Ask whether it ran.
 - Device enrollment: the user plans to enroll 6 devices (theirs, Winni's, and the brother's laptop and phone), then lock.
 - Test data was cleaned of swear words by the user.
 
@@ -75,9 +78,8 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Feed" tab) · `/
 - **Emojis and colors are being decided now.** Rating emojis are placeholders in `src/config/fields.ts`
   (`emoji:`); colors are CSS variables at the top of `src/index.css`. Expect a theme pass when assets arrive.
 - Decided NO: trivia, max-per-restaurant limit.
-- Not done (offered earlier): upload a small thumbnail per photo so the feed downloads ~30 KB instead of the full
-  image. Free-tier egress is 5 GB uncached + 5 GB cached/month; a 2-week, 45-person run with full-size feed
-  photos is borderline. Thumbnails, or Supabase Pro ($25, also adds daily backups), would fix it.
+- Photo bandwidth: fixed by thumbnails (migration 007, `UPDATE_photo_thumbs.md`). Free-tier egress is 5 GB
+  uncached + 5 GB cached/month. Pre-007 photos have no thumb and load full size via fallback (no backfill).
 - Free Supabase projects pause after ~1 week without traffic.
 
 ## Verify every change

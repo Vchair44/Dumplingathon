@@ -1,4 +1,21 @@
-import asyncio, json, re, datetime as dt, base64, urllib.parse as up
+import asyncio, json, re, datetime as dt, base64, urllib.parse as up, zlib, struct
+def png(w, h):  # solid-colour PNG, decodable by Chromium (photo upload + served images)
+    ch = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    raw = b''.join(b'\x00' + bytes([200, 120, 60]) * w for _ in range(h))
+    return b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + ch(b'IDAT', zlib.compress(raw)) + ch(b'IEND', b'')
+IMG = png(8, 8)
+P1_VISIT_PHOTO = 'bbbbbbbb-0000-0000-0000-000000000001/11111111-2222-4333-8444-555555555555.jpg'  # has a thumb
+P1_ENTRY_PHOTO = 'bbbbbbbb-0000-0000-0000-000000000001/66666666-7777-4888-8999-aaaaaaaaaaaa.jpg'  # legacy: no thumb
+NO_THUMB = {P1_ENTRY_PHOTO.replace('.jpg', '_t.jpg')}
+store = {'uploads': [], 'gets': []}
+async def storage(route):
+    u = up.urlparse(route.request.url).path
+    if route.request.method == 'POST':
+        store['uploads'].append((u.split('/object/photos/')[-1], len(route.request.post_data_buffer or b'')))
+        return await route.fulfill(status=200, content_type='application/json', body=json.dumps({'Key': 'photos/x', 'Id': 'x'}))
+    path = u.split('/object/public/photos/')[-1]; store['gets'].append(path)
+    if path in NO_THUMB: return await route.fulfill(status=404, content_type='application/json', body='{"error":"not_found"}')
+    return await route.fulfill(status=200, content_type='image/png', body=IMG)
 from playwright.async_api import async_playwright
 NOW = lambda: dt.datetime.now(dt.timezone.utc)
 iso = lambda d: d.isoformat()
@@ -19,8 +36,8 @@ entry = lambda id_, name, cnt, fr, exc=False, ex=None: {'id': id_, 'name': name,
 visits = [
   {'id': 'v-denied', 'player_id': TESS, 'nickname': 'OldName', 'restaurant_name': 'Gleep', 'location_text': None, 'lat': None, 'lng': None, 'notes': 'bad entry', 'photo_path': None, 'extras': {}, 'excluded': True, 'created_at': iso(NOW() - dt.timedelta(minutes=30)), 'edited_at': None,
    'dumpling_entries': [entry('e-d1', 'Mystery dumpling', 500, 5, ex={'flavor': 5, 'heat': 2})]},
-  {'id': 'v-ok', 'player_id': players[1]['id'], 'nickname': 'P1', 'restaurant_name': 'Kirin', 'location_text': 'Main St', 'lat': None, 'lng': None, 'notes': None, 'photo_path': None, 'extras': {}, 'excluded': False, 'created_at': iso(NOW() - dt.timedelta(minutes=5)), 'edited_at': None,
-   'dumpling_entries': [entry('e-1', 'Pork XLB', 10, 5, ex={'flavor': 5}), entry('e-2', 'Shumai', 2, 3, exc=True)]},
+  {'id': 'v-ok', 'player_id': players[1]['id'], 'nickname': 'P1', 'restaurant_name': 'Kirin', 'location_text': 'Main St', 'lat': None, 'lng': None, 'notes': None, 'photo_path': P1_VISIT_PHOTO, 'extras': {}, 'excluded': False, 'created_at': iso(NOW() - dt.timedelta(minutes=5)), 'edited_at': None,
+   'dumpling_entries': [{**entry('e-1', 'Pork XLB', 10, 5, ex={'flavor': 5}), 'photo_path': P1_ENTRY_PHOTO}, entry('e-2', 'Shumai', 2, 3, exc=True)]},
 ]
 board = None
 comps = []
@@ -89,6 +106,13 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(); ctx = await b.new_context(viewport={'width': 390, 'height': 844}, geolocation={'latitude': 37.7749, 'longitude': -122.4194}, permissions=['geolocation']); pg = await ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
+        dbg = []
+        async def on_console(m):
+            if m.text.startswith('[dbg') and 'photo.' in m.text and len(m.args) > 1:
+                try: dbg.append((m.text.split('] ')[1].split()[0], await m.args[1].json_value()))
+                except Exception: pass
+        pg.on('console', on_console)
+        await pg.route(re.compile(r'.*/storage/v1/.*'), storage)
         await pg.route(re.compile(r'.*/rest/v1/.*'), rest); await pg.route(re.compile(r'.*/auth/v1/token.*'), auth)
         await pg.route(re.compile(r'.*/realtime/.*'), lambda r: r.abort()); await pg.route(re.compile(r'.*nominatim.*'), lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'category': 'amenity', 'name': 'Dumpling House', 'address': {'house_number': '1', 'road': 'Market St', 'city': 'San Francisco'}})))
         await pg.goto('http://localhost:4173/'); await pg.wait_for_timeout(1200)
@@ -119,11 +143,25 @@ async def main():
         card = pg.locator('form .card').nth(1)
         await card.locator('input[type=text]').first.fill('Pork XLB'); await card.locator('input[type=number]').fill('8')
         await card.locator('.rating').last.locator('button').nth(4).click()
+        await card.locator('input[type=file]').set_input_files({'name': 'big.png', 'mimeType': 'image/png', 'buffer': png(2400, 1800)}); await pg.wait_for_timeout(2500)
+        up_paths = [x[0] for x in store['uploads']]
+        comp = next((d for e, d in dbg if e == 'photo.compressed'), {})
+        print('P1 uploads:', len(up_paths), '| full+thumb pair:', any(x.endswith('_t.jpg') and x[:-6] + '.jpg' in up_paths for x in up_paths),
+              '| full px:', comp.get('out', {}).get('w'), 'x', comp.get('out', {}).get('h'), '| thumb px:', comp.get('thumb', {}).get('w'), 'x', comp.get('thumb', {}).get('h'),
+              '| events:', sorted({e for e, _ in dbg}))
+        print('   preview is local blob:', (await card.locator('.photo-preview').get_attribute('src') or '').startswith('blob:'))
         await pg.click('button[type=submit]'); await pg.wait_for_timeout(900)
         sv = [a for f, a in calls if f == 'submit_visit'][-1]
         print('  submit args:', sv['p_visit']['restaurant_name'], sv['p_dumplings'][0].get('bingo_position'), sv['p_dumplings'][0]['final_rating'], '| success banner:', await pg.locator('.ok-banner').count())
+        print('   submitted photo_path is the full (not _t):', sv['p_dumplings'][0].get('photo_path'), sv['p_dumplings'][0].get('photo_path') in up_paths and '_t' not in sv['p_dumplings'][0].get('photo_path'))
+        store['gets'].clear()
         await pg.goto('http://localhost:4173/#board'); await pg.wait_for_timeout(1200)
         print('  lb rows (top5):', await pg.locator('.lb-grid .leaders').first.locator('li').count(), '| medals:', await pg.locator('.rank').first.inner_text(), '| show all btn:', await pg.locator('text=/Show everyone/').count())
+        vimg = pg.locator('.post', has_text='Kirin').locator('img.feed-photo'); eimg = pg.locator('.post', has_text='Kirin').locator('.feed-entries img').first
+        await vimg.scroll_into_view_if_needed(); await pg.wait_for_timeout(500)
+        print('T1 visit img src thumb:', (await vimg.get_attribute('src')).endswith('_t.jpg'), '| link to full:', (await pg.locator('.post', has_text='Kirin').locator('a:has(img.feed-photo)').get_attribute('href')).endswith('5555.jpg'))
+        print('   legacy entry img fell back to full:', (await eimg.get_attribute('src')).endswith('aaaa.jpg'), '| fallback event:', any(e == 'photo.thumb.fallback' for e, _ in dbg))
+        print('   full-size GETs on feed load (want only the legacy one):', [g for g in store['gets'] if not g.endswith('_t.jpg')])
         print('  posts:', await pg.locator('.post').count(), '| denied posts:', await pg.locator('.post.denied').count(), '| retro name on denied:', await pg.locator('.post.denied .name-btn').first.inner_text(), '| gold:', await pg.locator('.final.gold').count())
         await pg.fill('.feed-filters input', 'kirin'); await pg.wait_for_timeout(200); print('  filter kirin ->', await pg.locator('.post').count())
         await pg.fill('.feed-filters input', ''); await pg.click('.feed-filters >> text=🎯 Bingo'); await pg.wait_for_timeout(200); print('  bingo-only ->', await pg.locator('.post').count())
