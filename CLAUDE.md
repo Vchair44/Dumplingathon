@@ -22,7 +22,7 @@ Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; m
 ## Layout
 ```
 supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
-supabase/migrations/002..014     applied in order on prod (see "Deployed state"; 009 may run after 010)
+supabase/migrations/002..015     applied in order on prod (see "Deployed state"; 009 may run after 010)
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
 src/config/ranks.ts              "Stomach capacity" titles (passport list) + dumpling thresholds, shown in the feed
@@ -58,7 +58,7 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   without a PIN are claimed by first sign-in. No device info is stored for players.
 - **Single write paths are SECURITY DEFINER RPCs**: `submit_visit`, `edit_visit`, `bingo_lock_board`,
   `bingo_mark`, `bingo_edit_square`, `bingo_unmark`, `player_enter/rename/sign_out`, `player_change_pin` (+ read-only `player_pin_status`), `admin_set_pin`, `admin_rename_player`,
-  `admin_register_device`. Clients can't write tables directly (except admins: `excluded` and settings columns).
+  `admin_register_device`, `bingo_extra_mark/edit/unmark`, `comment_add/delete`, `react_toggle`. Clients can't write tables directly (except admins: `excluded` and settings columns).
 - **Game window** (migration 008, `app_settings.frozen/open_at/close_at`): live = !frozen && (open_at null or
   passed) && (close_at null or not reached), on the server clock (`game_is_live()`). `flip_at` is legacy/unused. Triggers block all player inserts/updates while frozen; admins are exempt. Reads are never blocked.
 - **Admin = admin user AND approved device.** `/admin` creates a random device key (localStorage) sent as the
@@ -80,6 +80,11 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   the blackout keeps done extras. `bingo_counted` = squares only, so all square stats are unchanged; `bingo_standings`
   adds `extras`, `extras_last_at`. 👑 crown (`<Crown>`, "Completionist much?") = `hasCrown(standing)`: feed posts,
   header chip, player card, Bingo board only. Client code must use `challengeOf(c, numbers)`, never `numbers[c.position]`.
+- **Comments + reactions (015):** `post_comments` / `post_reactions` target exactly one post (`visit_id` XOR
+  `completion_id`). Writes only via `comment_add`, `comment_delete` (author sets `deleted`), `react_toggle` (flips
+  `active`; keys heart/yum/fire/dumpling/lol ↔ ❤️😋🔥🥟😂 in `src/lib/social.ts`). Admins flip `excluded`. RLS: players
+  never receive deleted/denied comments or inactive reactions; admins also get denied comments. Freeze + clean_text apply.
+  UI: `<PostSocial>` under each feed post (newest comment + "View all N").
 - **Photos:** optional, shrunk on-device to ≤1600px JPEG (~300–700 KB), path `photos/<player_id>/<uuid>.jpg`.
   Submit waits for uploads; the DB verifies that the photo exists and belongs to the player.
   Owners can set `photo_blur` (009) per photo; `<Photo blur>` shows it behind "tap to view" (courtesy, not access control).
@@ -112,6 +117,7 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
 - 011 (bingo: pick a posted dumpling, UPDATE_bingo_pick.md): needs 009; run before pushing (new client calls `bingo_mark_dumpling`).
 - 013 (optional square attachments + challenge paste, UPDATE_bingo_optional.md): run before pushing (bingo_mark gains p_entry_id).
 - 014 (blackout bonus challenges + crown, UPDATE_blackout.md): run before pushing. Ask whether 014 ran.
+- 015 (comments + reactions, UPDATE_comments.md): run before pushing (the feed reads the new tables). Ask whether 015 ran.
 - 008 (game window) + markdown + branding + test-site support: delivered in UPDATE_window_markdown_brand.md;
   008 and the push must go together. Ask whether 008 ran and whether the test site exists yet.
 - 009 (edit own posts, photo blur, banned words): UPDATE_edit_blur_clean.md. **Run 009 before pushing** the code

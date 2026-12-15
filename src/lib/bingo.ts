@@ -77,7 +77,8 @@ export async function loadChallenges(): Promise<Map<number, Challenge>> {
   return new Map((data as Challenge[]).map((c) => [c.number, c]));
 }
 
-async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+/** Player write: sends the session token; the server derives the player. */
+export async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('Supabase not configured');
   const s = getSession();
   if (!s) throw new Error('Sign in first.');

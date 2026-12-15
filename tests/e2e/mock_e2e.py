@@ -29,6 +29,8 @@ SIG = {'player_enter': {'p_nickname','p_pin','p_create'}, 'player_rename': {'p_t
        'bingo_mark_dumpling': {'p_token','p_position','p_entry_id'},
        'bingo_unmark': {'p_token','p_position'},
        'bingo_extra_mark': {'p_token','p_number','p_photo_path','p_note','p_lat','p_lng','p_location','p_photo_blur','p_entry_id'},
+       'comment_add': {'p_token','p_visit_id','p_completion_id','p_body'}, 'comment_delete': {'p_token','p_comment_id'},
+       'react_toggle': {'p_token','p_visit_id','p_completion_id','p_emoji'},
        'bingo_extra_edit': {'p_token','p_number','p_photo_path','p_note','p_photo_blur','p_entry_id'}, 'bingo_extra_unmark': {'p_token','p_number'}, 'get_app_state': set(), 'is_admin': set(), 'player_sign_out': {'p_token'},
        'admin_set_pin': {'p_player_id','p_pin'}, 'admin_rename_player': {'p_player_id','p_nickname'},
        'player_pin_status': {'p_token'}, 'player_change_pin': {'p_token','p_new_pin'}}
@@ -64,6 +66,11 @@ oc = [{'id': 'oc1', 'board_id': 'ob1', 'player_id': players[1]['id'], 'position'
 def live():
     t = lambda k: S[k] and dt.datetime.fromisoformat(S[k])
     return not S['frozen'] and (not S['open_at'] or NOW() >= t('open_at')) and (not S['close_at'] or NOW() < t('close_at'))
+# 015: comments / reactions. Three comments on P1's Kirin visit (newest shown, "View all 3"), one denied (admins only).
+COMMENTS = [{'id': 'cm%d' % i, 'player_id': players[1 + i]['id'], 'visit_id': 'v-ok', 'completion_id': None, 'body': b, 'excluded': False, 'deleted': False,
+             'created_at': iso(NOW() - dt.timedelta(minutes=30 - i))} for i, b in enumerate(['first!', 'so jealous', 'need to go here'])]
+COMMENTS.append({'id': 'cm-den', 'player_id': players[4]['id'], 'visit_id': 'v-ok', 'completion_id': None, 'body': 'rude comment', 'excluded': True, 'deleted': False, 'created_at': iso(NOW() - dt.timedelta(minutes=5))})
+REACTS = [{'player_id': players[2]['id'], 'visit_id': 'v-ok', 'completion_id': None, 'emoji': 'heart', 'active': True}]
 STANDINGS_EXTRA = []  # extra boards for the bingo ranking (BR1) check
 LB_OVERRIDE = {}      # player_id -> leaderboard fields, for the score tiebreak (SC1) check
 def standings():
@@ -100,6 +107,18 @@ async def rest(route):
         if fn == 'bingo_mark_dumpling':   # legacy (pages loaded before 013)
             comps.append({'id': 'md%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'challenge_number': None, 'photo_path': None, 'photo_blur': False, 'note': None, 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': args['p_entry_id'], 'lat': None, 'lng': None, 'location_text': None})
             return await ok('md')
+        if fn == 'comment_add':
+            COMMENTS.append({'id': 'cm-new%d' % len(COMMENTS), 'player_id': TESS, 'visit_id': args['p_visit_id'], 'completion_id': args['p_completion_id'], 'body': args['p_body'].strip(), 'excluded': False, 'deleted': False, 'created_at': iso(NOW())})
+            return await ok(COMMENTS[-1]['id'])
+        if fn == 'comment_delete':
+            for c in COMMENTS:
+                if c['id'] == args['p_comment_id'] and c['player_id'] == TESS: c['deleted'] = True
+            return await ok(None)
+        if fn == 'react_toggle':
+            r = next((r for r in REACTS if r['player_id'] == TESS and r['visit_id'] == args['p_visit_id'] and r['completion_id'] == args['p_completion_id'] and r['emoji'] == args['p_emoji']), None)
+            if r: r['active'] = not r['active']
+            else: r = {'player_id': TESS, 'visit_id': args['p_visit_id'], 'completion_id': args['p_completion_id'], 'emoji': args['p_emoji'], 'active': True}; REACTS.append(r)
+            return await ok(r['active'])
         if fn == 'bingo_extra_mark':   # 014 X4
             comps.append({'id': 'mx%d' % args['p_number'], 'board_id': 'mb1', 'player_id': TESS, 'position': None, 'challenge_number': args['p_number'], 'photo_path': args['p_photo_path'], 'photo_blur': args['p_photo_blur'], 'note': args['p_note'], 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': args['p_entry_id'], 'lat': args['p_lat'], 'lng': args['p_lng'], 'location_text': args['p_location']})
             return await ok('mx')
@@ -145,6 +164,9 @@ async def rest(route):
         return await ok(s)
     if path == 'leaderboard': return await ok([{**{'player_id': p['id'], 'nickname': p['nickname'], 'total_dumplings': XP_OVERRIDE.get(p['id'], 29 if p is LONG else 30 - i * 3), 'unique_dumplings': 1 + i % 3, 'visits': 1, 'last_counted_at': None, 'score': 11 if p is LONG else 12 - i}, **LB_OVERRIDE.get(p['id'], {})} for i, p in enumerate(players)])
     if path == 'players': return await ok(players)
+    if path == 'post_comments':   # RLS (C3): deleted never; denied only for admins
+        return await ok([{k: v for k, v in c.items() if k != 'deleted'} for c in COMMENTS if not c['deleted'] and (not c['excluded'] or PHASE['p'] == 'admin')])
+    if path == 'post_reactions': return await ok([{k: v for k, v in r.items() if k != 'active'} for r in REACTS if r['active']])
     # 010: a visit's share of the 3-per-restaurant cap; 2nd counted visit gets 0 to exercise the 'already 3 here' chip
     if path == 'visit_scores': return await ok([{'visit_id': v['id'], 'scored': 0 if i == 1 else min(3, sum(e['count'] for e in v['dumpling_entries'] if not e['excluded']))}
                                                 for i, v in enumerate(x for x in visits if not x['excluded'])])
@@ -471,6 +493,37 @@ async def main():
         es = [a for f, a in calls if f == 'bingo_edit_square'][-1]
         print('   bingo_edit_square:', es['p_position'], es['p_note'], es['p_photo_blur'], bool(es['p_photo_path']), '| sheet closed:', await pg.locator('.sheet').count() == 0,
               '| post shows note:', await pg.locator('.post.square .post-note', has_text='edited note').count())
+        # SO1 (015) reactions + comments.
+        await pg.goto(BASE + '/#board'); await pg.reload(); await pg.wait_for_timeout(1200)
+        kirin = pg.locator('.post', has_text='ate 10 dumplings at Kirin').first if await pg.locator('.post', has_text='ate 10 dumplings at Kirin').count() else pg.locator('.post', has_text='Kirin').first
+        await kirin.scroll_into_view_if_needed()
+        print('SO1 kirin comments shown:', await kirin.locator('.comment').count(), '| newest:', await kirin.locator('.comment .comment-text').first.inner_text(),
+              '| view all:', await kirin.locator('.more-comments').inner_text(), '| denied hidden from players:', await kirin.locator('text=rude comment').count() == 0,
+              '| heart count:', await kirin.locator('.react[aria-label^="Love"] .react-n').inner_text())
+        await kirin.locator('.more-comments').click(); await pg.wait_for_timeout(200)
+        print('SO1 expanded:', await kirin.locator('.comment .comment-text').all_inner_texts())
+        await kirin.locator('.react[aria-label^="Yum"]').click(); await pg.wait_for_timeout(800)
+        rt = [a for f, a in calls if f == 'react_toggle'][-1]
+        print('SO1 react args:', rt['p_visit_id'], rt['p_completion_id'], rt['p_emoji'], '| yum now on:', await kirin.locator('.react.on[aria-label^="Yum"]').count(), '| count:', await kirin.locator('.react[aria-label^="Yum"] .react-n').inner_text())
+        await kirin.locator('.comment-form input').fill('  looks amazing  '); await kirin.locator('.comment-form button').click(); await pg.wait_for_timeout(800)
+        ca = [a for f, a in calls if f == 'comment_add'][-1]
+        print('SO1 comment args:', ca['p_visit_id'], ca['p_completion_id'], repr(ca['p_body']), '| input cleared:', await kirin.locator('.comment-form input').input_value() == '',
+              '| shown:', await kirin.locator('.comment', has_text='looks amazing').count(), '| delete only on mine:', await kirin.locator('.comment-del').count())
+        await kirin.locator('.comment-del').click(); await pg.wait_for_timeout(100)
+        print('SO1 delete confirm:', await kirin.locator('.comment-del').inner_text(), '| calls so far:', len([1 for f, _ in calls if f == 'comment_delete']))
+        await kirin.locator('.comment-del').click(); await pg.wait_for_timeout(800)
+        print('SO1 deleted args ok:', [a for f, a in calls if f == 'comment_delete'][-1]['p_comment_id'].startswith('cm-new'), '| gone:', await kirin.locator('.comment', has_text='looks amazing').count() == 0)
+        sqp = pg.locator('.post.square').first
+        await sqp.locator('.react[aria-label^="Fire"]').click(); await pg.wait_for_timeout(800)
+        rt = [a for f, a in calls if f == 'react_toggle'][-1]
+        print('SO1 bingo post react: completion', rt['p_completion_id'], '| visit', rt['p_visit_id'])
+        for w in (390, 320):
+            await pg.set_viewport_size({'width': w, 'height': 800}); await kirin.scroll_into_view_if_needed(); await pg.wait_for_timeout(200)
+            print('SO1 %d: post overflow:' % w, await kirin.evaluate('e => e.scrollWidth > e.clientWidth'), '| page overflow-x:', await pg.evaluate('document.documentElement.scrollWidth > innerWidth'),
+                  '| form fits:', await kirin.locator('.comment-form').evaluate('f => f.getBoundingClientRect().right <= f.closest(".post-body").getBoundingClientRect().right + 0.5'),
+                  '| reaction rows:', await kirin.locator('.reactions').evaluate('e => new Set([...e.children].map(c => Math.round(c.getBoundingClientRect().top))).size'))
+            await kirin.locator('.social').screenshot(path='tests/e2e/shots/social_%d.png' % w)
+        await pg.set_viewport_size({'width': 390, 'height': 844})
         # CR1 (014) blackout -> 👑 crown + every challenge in number order; bonus challenges complete via bingo_extra_mark.
         saved = [dict(c) for c in comps]
         have = {c['position'] for c in comps if c['position'] is not None}
@@ -551,6 +604,10 @@ async def main():
         print('   freeze patch:', [a for f, a in calls if f == 'PATCH app_settings'][-1])
         await pg.screenshot(path='tests/e2e/shots/admin_schedule.png', full_page=True)
         await pg.click('text=📰 Feed'); await pg.wait_for_timeout(1000)
+        print('SO2 admin feed: denied comment shown crossed out:', await pg.locator('.comment.denied', has_text='rude comment').count(), '| comment deny btns:', await pg.locator('.comment button:has-text("✗ Deny")').count(),
+              '| reaction buttons enabled:', await pg.locator('.react:enabled').count(), '| comment forms:', await pg.locator('.comment-form').count())
+        await pg.locator('.comment.denied button:has-text("✓ Approve")').click(); await pg.wait_for_timeout(600)
+        print('SO2 approve patch:', [(f, a) for f, a in calls if f == 'PATCH post_comments'][-1:])
         print('8 admin deny btns:', await pg.locator('button:has-text("✗ Deny")').count(), '| approve btns:', await pg.locator('button:has-text("✓ Approve")').count(), '| leaderboards in admin feed:', await pg.locator('.lb-grid').count())
         await pg.locator('text=✗ Deny').first.click(); await pg.wait_for_timeout(500)
         print('  patch:', [c for c in calls if c[0].startswith('PATCH')][-1])

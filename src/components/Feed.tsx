@@ -11,10 +11,12 @@ import { DumplingForm, type EditSeed } from './DumplingForm';
 import { Photo } from './Photo';
 import { Md } from './Md';
 import { Crown } from './Crown';
+import { PostSocial } from './Social';
+import { COMMENT_COLS, postKey, REACTION_COLS, SOCIAL_TABLES, type PostComment, type PostReaction } from '../lib/social';
 import { RANK_SCALE_MIN, STOMACH_TIERS, stomachTier, tierMin } from '../config/ranks';
 
 const FEED_LIMIT = 60;
-const FEED_TABLES = ['restaurant_visits', 'dumpling_entries', 'bingo_completions', 'bingo_boards', 'bingo_challenges', 'players'];
+const FEED_TABLES = ['restaurant_visits', 'dumpling_entries', 'bingo_completions', 'bingo_boards', 'bingo_challenges', 'players', ...SOCIAL_TABLES];
 
 export function LiveDot({ status }: { status: LiveStatus }) {
   const text = status === 'live' ? 'live' : status === 'connecting' ? 'connecting…' : 'offline, refreshing every 30s';
@@ -139,6 +141,8 @@ export function Feed({ playerId, admin, onEdited }: {
   const [visitScores, setVisitScores] = useState<Map<string, number>>(new Map());
   const [squares, setSquares] = useState<Completion[]>([]);
   const [challenges, setChallenges] = useState<Map<number, Challenge>>(new Map());
+  const [comments, setComments] = useState<PostComment[]>([]);
+  const [reactions, setReactions] = useState<PostReaction[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'visit' | 'square'>('all');
@@ -164,7 +168,7 @@ export function Feed({ playerId, admin, onEdited }: {
 
   const load = useCallback(async () => {
     if (!supabase) return;
-    const [lb, st, pl, vs, sq, ch, sc] = await Promise.all([
+    const [lb, st, pl, vs, sq, ch, sc, cm, rx] = await Promise.all([
       supabase.from('leaderboard').select('*'),
       supabase.from('bingo_standings').select('*'),
       supabase.from('players').select('id, nickname'),
@@ -172,8 +176,11 @@ export function Feed({ playerId, admin, onEdited }: {
       supabase.from('bingo_completions').select(COMPLETION_COLS).eq('retracted', false).order('completed_at', { ascending: false }).limit(FEED_LIMIT),
       loadChallenges(),
       supabase.from('visit_scores').select('visit_id, scored'),
+      // 015: RLS already hides deleted comments, denied ones (except from admins) and inactive reactions.
+      supabase.from('post_comments').select(COMMENT_COLS).order('created_at').limit(5000),
+      supabase.from('post_reactions').select(REACTION_COLS).limit(20000),
     ]);
-    const err = lb.error ?? st.error ?? pl.error ?? vs.error ?? sq.error ?? sc.error;
+    const err = lb.error ?? st.error ?? pl.error ?? vs.error ?? sq.error ?? sc.error ?? cm.error ?? rx.error;
     if (err) { setError(err.message); throw new Error(err.message); }
     setError(null);
     setLeaders(lb.data as LeaderRow[]);
@@ -183,6 +190,8 @@ export function Feed({ playerId, admin, onEdited }: {
     setSquares(sq.data as Completion[]);
     setChallenges(ch);
     setVisitScores(new Map((sc.data as { visit_id: string; scored: number }[]).map((r) => [r.visit_id, r.scored])));
+    setComments(cm.data as PostComment[]);
+    setReactions(rx.data as PostReaction[]);
   }, []);
   const status = useLiveRefresh(load, admin ? 'adminfeed' : 'feed', FEED_TABLES);
 
@@ -202,6 +211,19 @@ export function Feed({ playerId, admin, onEdited }: {
     return m;
   }, [visits]);
   const nameOf = (id: string, fallback = '?') => names.get(id) ?? fallback;
+  // 015: comments (oldest first) and reactions, grouped by post.
+  const social = useMemo(() => {
+    const c = new Map<string, PostComment[]>();
+    const r = new Map<string, PostReaction[]>();
+    for (const x of comments) { const k = postKey(x); c.set(k, [...(c.get(k) ?? []), x]); }
+    for (const x of reactions) { const k = postKey(x); r.set(k, [...(r.get(k) ?? []), x]); }
+    return { c, r };
+  }, [comments, reactions]);
+  const socialFor = (post: { visit_id: string } | { completion_id: string }) => {
+    const k = postKey(post);
+    return <PostSocial post={post} comments={social.c.get(k) ?? []} reactions={social.r.get(k) ?? []} playerId={playerId} admin={admin}
+      nameOf={(id) => nameOf(id)} onChanged={() => load().catch(() => {})} onDeny={deny} pending={pending} />;
+  };
   // Dumpling XP (X1): +1 per dumpling eaten, no per-restaurant cap; scale = max(30, top XP) (X2).
   // The leaderboard SCORE (scored dumplings, max 3 per restaurant) is separate: see dumplingRows.
   const totals = useMemo(() => new Map((leaders ?? []).map((r) => [r.player_id, r.total_dumplings])), [leaders]);
@@ -301,12 +323,13 @@ export function Feed({ playerId, admin, onEdited }: {
       {visits === null ? <p className="help">Loading…</p> : items.length === 0 ? <p className="help">Nothing here yet.</p> :
         items.map((it) => it.kind === 'visit' ? (
           <VisitPost key={`v-${it.v.id}`} v={it.v} scored={visitScores.get(it.v.id)} name={nameOf(it.v.player_id, it.v.nickname)} rank={rankOf(it.v.player_id)} crown={crowned.has(it.v.player_id)} mine={it.v.player_id === playerId}
-            admin={admin} pending={pending} onDeny={deny} onEdit={() => editVisit(it.v)} onPerson={() => setPerson(it.v.player_id)} />
+            admin={admin} pending={pending} onDeny={deny} onEdit={() => editVisit(it.v)} onPerson={() => setPerson(it.v.player_id)}
+            social={socialFor({ visit_id: it.v.id })} />
         ) : (
           <SquarePost key={`c-${it.c.id}`} c={it.c} name={nameOf(it.c.player_id)} rank={rankOf(it.c.player_id)} crown={crowned.has(it.c.player_id)} board={boardById.get(it.c.board_id)!}
             challenges={challenges} linked={it.c.dumpling_entry_id ? entryById.get(it.c.dumpling_entry_id) : undefined}
             mine={it.c.player_id === playerId} admin={admin} pending={pending} onDeny={deny} onPerson={() => setPerson(it.c.player_id)}
-            onEdit={() => editSquare(it.c)} />
+            onEdit={() => editSquare(it.c)} social={socialFor({ completion_id: it.c.id })} />
         ))}
 
       {viewing && <BoardViewer standing={viewing} challenges={challenges} onClose={() => setViewing(null)} />}
@@ -426,9 +449,9 @@ function Ratings({ e }: { e: EntryRow }) {
   );
 }
 
-function VisitPost({ v, scored, name, rank, crown, mine, admin, pending, onDeny, onEdit, onPerson }: {
+function VisitPost({ v, scored, name, rank, crown, mine, admin, pending, onDeny, onEdit, onPerson, social }: {
   v: VisitRow; scored: number | undefined; name: string; rank: Rank; crown: boolean; mine: boolean; admin?: boolean; pending: Set<string>;
-  onDeny: (table: string, id: string, next: boolean) => void; onEdit: () => void; onPerson: () => void;
+  onDeny: (table: string, id: string, next: boolean) => void; onEdit: () => void; onPerson: () => void; social: ReactNode;
 }) {
   const entries = v.dumpling_entries.filter((e) => !e.replaced);
   const counted = v.excluded ? [] : entries.filter((e) => !e.excluded);
@@ -472,15 +495,16 @@ function VisitPost({ v, scored, name, rank, crown, mine, admin, pending, onDeny,
           })}
         </ul>
         {mine && <button type="button" className="secondary" onClick={onEdit}>{anyDenied ? '✏️ Edit & resubmit' : '✏️ Edit'}</button>}
+        {social}
       </div>
     </article>
   );
 }
 
-function SquarePost({ c, name, rank, crown, board, challenges, linked, mine, admin, pending, onDeny, onPerson, onEdit }: {
+function SquarePost({ c, name, rank, crown, board, challenges, linked, mine, admin, pending, onDeny, onPerson, onEdit, social }: {
   c: Completion; name: string; rank: Rank; crown: boolean; board: Standing; challenges: Map<number, Challenge>;
   linked?: { e: EntryRow; v: VisitRow }; mine: boolean; admin?: boolean; pending: Set<string>;
-  onDeny: (table: string, id: string, next: boolean) => void; onPerson: () => void; onEdit: () => void;
+  onDeny: (table: string, id: string, next: boolean) => void; onPerson: () => void; onEdit: () => void; social: ReactNode;
 }) {
   const n = challengeOf(c, board.numbers);
   const bonus = c.challenge_number !== null;
@@ -512,6 +536,7 @@ function SquarePost({ c, name, rank, crown, board, challenges, linked, mine, adm
         {mine && !denied && (
           <button type="button" className="secondary" onClick={onEdit}>✏️ Edit</button>
         )}
+        {social}
       </div>
     </article>
   );

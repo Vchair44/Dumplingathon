@@ -400,3 +400,24 @@ a.button-link { display: block; text-align: center; text-decoration: none; paddi
 .bonus-row.rejected { background: #fee2e2; border-color: #fca5a5; }
 .bonus-row.board { background: var(--accent-soft); color: var(--muted); }
 .bonus-tag { font-size: 10px; font-weight: 800; text-transform: uppercase; color: #a16207; background: #fef3c7; padding: 1px 5px; border-radius: 999px; }
+
+/* ---- 015: reactions + comments under posts ---- */
+.social { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
+.reactions { display: flex; flex-wrap: wrap; gap: 4px; }
+.react { display: inline-flex; align-items: center; gap: 3px; min-height: 32px; padding: 3px 7px; border-radius: 999px; border: 1px solid var(--border);
+         background: #fff; color: var(--ink); font-size: 15px; line-height: 1; }
+.react .react-n { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.react.on { background: var(--accent-soft); border-color: var(--accent); }
+.react:disabled { opacity: 1; cursor: default; }
+.comments { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 5px; }
+.comment { display: flex; align-items: flex-start; gap: 6px; font-size: 14px; line-height: 1.35; }
+.comment-body { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.comment.denied .comment-text { text-decoration: line-through; opacity: 0.6; }
+.comment .denied-tag { display: inline; margin: 0; }
+.comment-del { flex-shrink: 0; font-size: 12px; }
+.comment-del.danger { color: var(--error); font-weight: 700; }
+.comment .toggle { flex-shrink: 0; }
+.more-comments { font-size: 13px; padding: 0; }
+.comment-form { display: flex; gap: 6px; margin-top: 8px; }
+.comment-form input { flex: 1; min-width: 0; }
+.comment-form button { flex-shrink: 0; }
