@@ -38,3 +38,4 @@ run tests/db/test_scoring.sql
 run tests/db/test_edit_blur_clean.sql
 run tests/db/test_pin_min6.sql
 run tests/db/test_bingo_squares.sql
+run tests/db/test_bingo_extras.sql

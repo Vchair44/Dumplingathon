@@ -22,7 +22,7 @@ Live at **https://dumplingathon.com** (admin: **/admin**). Players use phones; m
 ## Layout
 ```
 supabase/schema.sql              base tables (⚠ re-running WIPES data: never on prod)
-supabase/migrations/002..013     applied in order on prod (see "Deployed state"; 009 may run after 010)
+supabase/migrations/002..014     applied in order on prod (see "Deployed state"; 009 may run after 010)
 src/App.tsx                      shell: header (account chip, countdown, total), tabs, routing
 src/config/fields.ts             form definition (labels, order, rating emojis): edit here to change fields
 src/config/ranks.ts              "Stomach capacity" titles (passport list) + dumpling thresholds, shown in the feed
@@ -74,6 +74,12 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   unless retracted/denied/board denied; its dumpling's status never matters, and denying a square never touches the dumpling.
   Admins replace the whole challenge list by pasting (`admin_replace_challenges`, atomic; extras deactivated). First-bingo and blackout times
   are computed by views (`bingo_standings`), so exclusions recompute both ways. Squares can carry a pin + address.
+- **Blackout bonus (014):** with a current blackout (16 counted squares, board not denied) a player may complete any
+  other active challenge: a `bingo_completions` row with `position` NULL + `challenge_number` (CHECK: exactly one set;
+  one per board+number). RPCs `bingo_extra_mark/edit/unmark`; mark/edit need the blackout, unmark always works; losing
+  the blackout keeps done extras. `bingo_counted` = squares only, so all square stats are unchanged; `bingo_standings`
+  adds `extras`, `extras_last_at`. 👑 crown (`<Crown>`, "Completionist much?") = `hasCrown(standing)`: feed posts,
+  header chip, player card, Bingo board only. Client code must use `challengeOf(c, numbers)`, never `numbers[c.position]`.
 - **Photos:** optional, shrunk on-device to ≤1600px JPEG (~300–700 KB), path `photos/<player_id>/<uuid>.jpg`.
   Submit waits for uploads; the DB verifies that the photo exists and belongs to the player.
   Owners can set `photo_blur` (009) per photo; `<Photo blur>` shows it behind "tap to view" (courtesy, not access control).
@@ -86,8 +92,8 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
 - **Realtime:** components refetch on any change ("refetch, don't patch"); 30 s polling only while realtime is down.
 - Idempotent submits via `client_submission_id`.
 - **Leaderboard tiebreaks** (client, `Feed.tsx` `sort` arrays; identical arrays share a medal): Score board = score → XP
-  (total eaten) → earliest `leaderboard.last_counted_at`. Bingo board = rows (bingos) → squares → earliest
-  `bingo_standings.last_at` (blackouts therefore rank first, earliest first).
+  (total eaten) → earliest `leaderboard.last_counted_at`. Bingo board = rows (bingos) → squares → bonus challenges
+  (`extras`) → earliest of the latest counted square/bonus (blackouts therefore rank first).
 - **Scoring (migration 010):** score = counted dumplings, max 3 per restaurant per player (all visits; restaurant matched by
   `restaurant_key()` = lower/trim/collapse spaces). Views only: `visit_scores` (visit's share, oldest visit first) and
   `leaderboard.score`. The leaderboard ranking and the header total ("Dumplings destroyed") use score.
@@ -105,6 +111,7 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
 - 010 (scoring, UPDATE_scoring.md): run before pushing the code that reads `leaderboard.score`. Ask whether 010 ran.
 - 011 (bingo: pick a posted dumpling, UPDATE_bingo_pick.md): needs 009; run before pushing (new client calls `bingo_mark_dumpling`).
 - 013 (optional square attachments + challenge paste, UPDATE_bingo_optional.md): run before pushing (bingo_mark gains p_entry_id).
+- 014 (blackout bonus challenges + crown, UPDATE_blackout.md): run before pushing. Ask whether 014 ran.
 - 008 (game window) + markdown + branding + test-site support: delivered in UPDATE_window_markdown_brand.md;
   008 and the push must go together. Ask whether 008 ran and whether the test site exists yet.
 - 009 (edit own posts, photo blur, banned words): UPDATE_edit_blur_clean.md. **Run 009 before pushing** the code

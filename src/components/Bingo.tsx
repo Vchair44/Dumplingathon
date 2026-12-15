@@ -1,7 +1,8 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { AppState } from '../lib/appState';
 import {
-  BINGO_TABLES, COMPLETION_COLS, clock, completeLines, countedPositions, editSquare, lockBoard, markSquare, unmarkSquare,
+  BINGO_TABLES, COMPLETION_COLS, challengeOf, clock, completeLines, countedPositions, editExtra, editSquare, hasCrown, lockBoard,
+  markExtra, markSquare, unmarkExtra, unmarkSquare,
   type Challenge, type Completion, type MyBingo, type MyDumpling, type Standing,
 } from '../lib/bingo';
 import { debugLog } from '../lib/debug';
@@ -13,6 +14,7 @@ import { Photo } from './Photo';
 import { FrozenNotice } from './Home';
 import { PhotoInput } from './PhotoInput';
 import { Md } from './Md';
+import { Crown } from './Crown';
 
 // ---------------------------------------------------------------------
 // Grid (shared: my board, other players' boards)
@@ -26,7 +28,7 @@ export function BingoGrid({ numbers, completions, challenges, onTap, hidden }: {
 }) {
   const counted = countedPositions(completions);
   const inLine = new Set(completeLines(counted).flat());
-  const byPos = new Map(completions.map((c) => [c.position, c]));
+  const byPos = new Map(completions.filter((c) => c.position !== null).map((c) => [c.position!, c]));
   return (
     <div className="bingo-grid">
       {numbers.map((n, pos) => {
@@ -145,12 +147,25 @@ function BoardSetup({ my, app }: { my: MyBingo; app: AppState }) {
 // ---------------------------------------------------------------------
 // Play
 // ---------------------------------------------------------------------
+/** What a sheet is about: a square on my board, or (after a blackout) a bonus challenge (014). */
+type Target = { kind: 'square'; position: number } | { kind: 'extra'; number: number };
+
 function PlayBoard({ my, app, playerId }: { my: MyBingo; app: AppState; playerId: string }) {
   const board = my.board!;
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<Target | null>(null);
   const [celebrate, setCelebrate] = useState<string | null>(null);
   const counted = countedPositions(my.completions);
   const lines = completeLines(counted);
+  // 014 X4: bonus challenges unlock with a blackout; losing it keeps the ones done but locks new ones.
+  const blackout = counted.size === 16 && !board.excluded;
+  const extras = my.completions.filter((c) => c.challenge_number !== null && !c.retracted);
+  const extrasDone = extras.filter((c) => !c.excluded).length;
+
+  const live = (c: Completion) => !c.retracted;
+  const openChallenge = open ? (open.kind === 'square' ? board.numbers[open.position] : open.number) : null;
+  const openCompletion = open
+    ? my.completions.find((c) => live(c) && (open.kind === 'square' ? c.position === open.position : c.challenge_number === open.number)) ?? null
+    : null;
 
   return (
     <>
@@ -162,33 +177,41 @@ function PlayBoard({ my, app, playerId }: { my: MyBingo; app: AppState; playerId
         </div>
       )}
       <section className="card">
-        <h2>🎯 My board</h2>
+        <h2>🎯 My board {hasCrown(my.standing) && <Crown />}</h2>
         <div className="bingo-stats">
           <span><strong>{counted.size}</strong>/16 squares</span>
           <span><strong>{lines.length}</strong> bingo{lines.length === 1 ? '' : 's'}</span>
           {my.standing?.first_bingo_at && <span>1st bingo {clock(my.standing.first_bingo_at)}</span>}
           {my.standing?.blackout_at && <span>⬛ Blackout {clock(my.standing.blackout_at)}</span>}
+          {extrasDone > 0 && <span><strong>+{extrasDone}</strong> bonus</span>}
         </div>
-        <BingoGrid numbers={board.numbers} completions={my.completions} challenges={my.challenges} onTap={app.live ? setOpen : undefined} />
+        <BingoGrid numbers={board.numbers} completions={my.completions} challenges={my.challenges}
+          onTap={app.live ? (position) => setOpen({ kind: 'square', position }) : undefined} />
         <p className="help">
           {app.live ? 'Tap a square to see it and mark it done. Add a photo, one of your posted dumplings, or a note if you like.' : 'Squares unlock when the game is live.'}
         </p>
       </section>
 
-      {open !== null && (
+      {(blackout || extras.length > 0) && (
+        <BonusList board={board.numbers} challenges={my.challenges} extras={extras} unlocked={blackout}
+          onOpen={app.live ? setOpen : undefined} />
+      )}
+
+      {open !== null && openChallenge !== null && (
         <SquareSheet
           playerId={playerId}
-          position={open}
-          challenge={my.challenges.get(board.numbers[open]) ?? { number: board.numbers[open], text: '', active: true }}
-          completion={my.completions.find((c) => c.position === open && !c.retracted) ?? null}
+          target={open}
+          locked={open.kind === 'extra' && !blackout}
+          challenge={my.challenges.get(openChallenge) ?? { number: openChallenge, text: '', active: true }}
+          completion={openCompletion}
           onClose={() => setOpen(null)}
           myDumplings={my.myDumplings}
           onChanged={async (marked) => {
             const before = lines.length;
             await my.reload().catch(() => {});
-            if (marked && !counted.has(open)) {
-              const after = completeLines(new Set([...counted, open]));
-              if (counted.size + 1 === 16) setCelebrate('⬛⬛ BLACKOUT! ⬛⬛');
+            if (marked && open.kind === 'square' && !counted.has(open.position)) {
+              const after = completeLines(new Set([...counted, open.position]));
+              if (counted.size + 1 === 16) setCelebrate('⬛⬛ BLACKOUT! ⬛⬛ 👑 Every challenge is unlocked below.');
               else if (after.length > before) setCelebrate(after.length === 1 ? '🎉 BINGO! 🎉' : `🎉 BINGO #${after.length}! 🎉`);
             }
             setOpen(null);
@@ -199,9 +222,45 @@ function PlayBoard({ my, app, playerId }: { my: MyBingo; app: AppState; playerId
   );
 }
 
-function SquareSheet({ playerId, position, challenge, completion, myDumplings, onClose, onChanged }: {
+/** 014: after a blackout, every active challenge in number order; the ones not on my board can be completed. */
+function BonusList({ board, challenges, extras, unlocked, onOpen }: {
+  board: number[]; challenges: Map<number, Challenge>; extras: Completion[]; unlocked: boolean;
+  onOpen?: (t: Target) => void;
+}) {
+  const byNumber = new Map(extras.map((c) => [c.challenge_number!, c]));
+  const list = [...challenges.values()].filter((c) => c.active || byNumber.has(c.number)).sort((a, b) => a.number - b.number);
+  return (
+    <section className="card bonus-card">
+      <h2>👑 All challenges</h2>
+      <p className="help">{unlocked
+        ? 'Blackout! Every challenge is open. Complete the ones that weren\'t on your board for bonus points (they break bingo ties).'
+        : 'Bonus challenges are locked until your blackout is back. The ones you did still count.'}</p>
+      <ol className="bonus-list">
+        {list.map((ch) => {
+          const pos = board.indexOf(ch.number);
+          const c = byNumber.get(ch.number);
+          const state = pos >= 0 ? 'board' : c ? (c.excluded ? 'rejected' : 'done') : 'open';
+          const tappable = onOpen && (pos >= 0 || c || unlocked);
+          return (
+            <li key={ch.number}>
+              <button type="button" className={`bonus-row ${state}`} disabled={!tappable}
+                onClick={() => onOpen?.(pos >= 0 ? { kind: 'square', position: pos } : { kind: 'extra', number: ch.number })}>
+                <span className="bonus-num">#{ch.number}</span>
+                <span className="bonus-text"><Md text={ch.text} inline /></span>
+                <span className="bonus-mark">{state === 'board' ? '⬛' : state === 'done' ? (c?.photo_path ? '📷' : '✓') : state === 'rejected' ? '✗' : ''}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function SquareSheet({ playerId, target, locked, challenge, completion, myDumplings, onClose, onChanged }: {
   playerId: string;
-  position: number;
+  target: Target;
+  locked: boolean;                   // bonus challenge without a current blackout: view / unmark only
   challenge: Challenge;
   completion: Completion | null;
   myDumplings: MyDumpling[];
@@ -218,11 +277,22 @@ function SquareSheet({ playerId, position, challenge, completion, myDumplings, o
   const [editing, setEditing] = useState(false);
   const uploading = useSyncExternalStore(subscribeUploads, getUploadsInFlight);
   const geo = usePinDrop();
+  const key = target.kind === 'square' ? `${target.position}` : `x${target.number}`;
 
   const act = async (fn: () => Promise<unknown>, marked: boolean) => {
     setBusy(true);
     setError(null);
     try { await fn(); await onChanged(marked); } catch (e) { setError((e as Error).message); setBusy(false); }
+  };
+  const mark = () => {
+    debugLog(target.kind === 'square' ? 'bingo.mark' : 'bingo.extra.mark', { ...target, photo: !!photo, pin: !!geo.pin, entry, noteLen: note.length });
+    void act(() => (target.kind === 'square'
+      ? markSquare(target.position, photo, note, geo.pin, blur, entry)
+      : markExtra(target.number, photo, note, geo.pin, blur, entry)), true);
+  };
+  const unmark = () => {
+    debugLog(target.kind === 'square' ? 'bingo.unmark' : 'bingo.extra.unmark', target);
+    void act(() => (target.kind === 'square' ? unmarkSquare(target.position) : unmarkExtra(target.number)), false);
   };
 
   const denied = !!completion?.excluded;
@@ -233,7 +303,7 @@ function SquareSheet({ playerId, position, challenge, completion, myDumplings, o
     <>
       <div className="field">
         <span className="field-label">Proof photo <span className="opt">(optional)</span></span>
-        <PhotoInput id={`bingo-photo-${position}`} playerId={playerId} value={photo} onChange={setPhoto} blur={blur} onBlurChange={setBlur} />
+        <PhotoInput id={`bingo-photo-${key}`} playerId={playerId} value={photo} onChange={setPhoto} blur={blur} onBlurChange={setBlur} />
       </div>
       <div className="field">
         <span className="field-label">Location <span className="opt">(optional)</span></span>
@@ -241,13 +311,12 @@ function SquareSheet({ playerId, position, challenge, completion, myDumplings, o
         {geo.pin && <button type="button" className="link" onClick={geo.clear}>clear</button>}
         {geo.status && <div className="help">{geo.status}</div>}
       </div>
-      <DumplingSelect id={`bingo-dumpling-${position}`} dumplings={myDumplings} value={entry} onChange={setEntry} />
+      <DumplingSelect id={`bingo-dumpling-${key}`} dumplings={myDumplings} value={entry} onChange={setEntry} />
       <div className="field">
         <label className="field-label" htmlFor="bingo-note">Note <span className="opt">(optional)</span></label>
         <textarea id="bingo-note" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
-      <button type="button" className="primary wide" disabled={busy || uploading > 0}
-        onClick={() => { debugLog('bingo.mark', { position, photo: !!photo, pin: !!geo.pin, entry, noteLen: note.length }); void act(() => markSquare(position, photo, note, geo.pin, blur, entry), true); }}>
+      <button type="button" className="primary wide" disabled={busy || uploading > 0} onClick={mark}>
         {busy ? 'Saving…' : uploading > 0 ? 'Waiting for photo…' : denied ? 'Resubmit ✓' : 'Mark complete ✓'}
       </button>
     </>
@@ -257,12 +326,15 @@ function SquareSheet({ playerId, position, challenge, completion, myDumplings, o
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Challenge ${challenge.number}`}>
         <div className="card-head">
-          <span className="help">Challenge #{challenge.number} · row {Math.floor(position / 4) + 1}, col {(position % 4) + 1}</span>
+          <span className="help">{target.kind === 'square'
+            ? `Challenge #${challenge.number} · row ${Math.floor(target.position / 4) + 1}, col ${(target.position % 4) + 1}`
+            : `👑 Bonus challenge #${challenge.number}`}</span>
           <button type="button" className="link" onClick={onClose}>close</button>
         </div>
         <Md text={challenge.text} className="challenge-text" />
 
-        {denied && <div className="banner error-banner">✗ The hosts denied this one. You can resubmit it below.</div>}
+        {denied && <div className="banner error-banner">✗ The hosts denied this one.{locked ? '' : ' You can resubmit it below.'}</div>}
+        {locked && <p className="help">Bonus challenges are locked until your blackout is back.</p>}
 
         {done && (
           <>
@@ -275,17 +347,17 @@ function SquareSheet({ playerId, position, challenge, completion, myDumplings, o
                 {completion!.photo_path && <Photo path={completion!.photo_path} className="feed-photo" blur={completion!.photo_blur} />}
                 {completion!.note && <p className="help">{completion!.note}</p>}
                 <PinLine c={completion!} />
-                <button type="button" className="secondary wide" onClick={() => setEditing(true)}>✏️ Edit</button>
+                {!locked && <button type="button" className="secondary wide" onClick={() => setEditing(true)}>✏️ Edit</button>}
               </>
             )}
             <button type="button" className={confirmUnmark ? 'primary wide danger-bg' : 'secondary wide'} disabled={busy}
-              onClick={() => (confirmUnmark ? void act(() => unmarkSquare(position), false) : setConfirmUnmark(true))}>
-              {busy ? '…' : confirmUnmark ? 'Tap again to unmark' : 'Unmark this square'}
+              onClick={() => (confirmUnmark ? unmark() : setConfirmUnmark(true))}>
+              {busy ? '…' : confirmUnmark ? 'Tap again to unmark' : target.kind === 'square' ? 'Unmark this square' : 'Unmark this challenge'}
             </button>
           </>
         )}
 
-        {!done && markForm}
+        {!done && !locked && markForm}
 
         {error && <div className="banner error-banner">{error}</div>}
       </div>
@@ -343,8 +415,13 @@ export function SquareEditForm({ playerId, completion, dumplings, onSaved, onCan
   const save = async () => {
     setBusy(true);
     setError(null);
-    debugLog('bingo.edit_square', { position: completion.position, photo: !!photo, blur, noteLen: note.length, entry });
-    try { await editSquare(completion.position, photo, note, blur, entry); await onSaved(); }
+    debugLog('bingo.edit_square', { position: completion.position, extra: completion.challenge_number, photo: !!photo, blur, noteLen: note.length, entry });
+    try {
+      await (completion.challenge_number !== null
+        ? editExtra(completion.challenge_number, photo, note, blur, entry)
+        : editSquare(completion.position!, photo, note, blur, entry));
+      await onSaved();
+    }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
@@ -353,16 +430,16 @@ export function SquareEditForm({ playerId, completion, dumplings, onSaved, onCan
     <div className="square-edit">
       <div className="field">
         <span className="field-label">Proof photo <span className="opt">(optional)</span></span>
-        <PhotoInput id={`bingo-edit-photo-${completion.position}`} playerId={playerId} value={photo} onChange={setPhoto}
+        <PhotoInput id={`bingo-edit-photo-${completion.id}`} playerId={playerId} value={photo} onChange={setPhoto}
           blur={blur} onBlurChange={setBlur} />
       </div>
       {dumplings && (
-        <DumplingSelect id={`bingo-edit-dumpling-${completion.position}`} dumplings={dumplings} value={entry} onChange={setEntry}
+        <DumplingSelect id={`bingo-edit-dumpling-${completion.id}`} dumplings={dumplings} value={entry} onChange={setEntry}
           keep={completion.dumpling_entry_id ? { id: completion.dumpling_entry_id, label: 'Current dumpling (no longer counts)' } : undefined} />
       )}
       <div className="field">
-        <label className="field-label" htmlFor={`bingo-edit-note-${completion.position}`}>Note <span className="opt">(optional)</span></label>
-        <textarea id={`bingo-edit-note-${completion.position}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+        <label className="field-label" htmlFor={`bingo-edit-note-${completion.id}`}>Note <span className="opt">(optional)</span></label>
+        <textarea id={`bingo-edit-note-${completion.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       {error && <div className="banner error-banner">{error}</div>}
       <button type="button" className="primary wide" disabled={busy || uploading > 0} onClick={() => void save()}>
@@ -391,7 +468,7 @@ export function BoardViewer({ standing, challenges, onClose }: { standing: Stand
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${standing.nickname}'s board`}>
         <div className="card-head">
-          <h2>{standing.nickname}'s board</h2>
+          <h2>{standing.nickname}'s board {hasCrown(standing) && <Crown />}</h2>
           <button type="button" className="link" onClick={onClose}>close</button>
         </div>
         <div className="bingo-stats">
@@ -399,18 +476,19 @@ export function BoardViewer({ standing, challenges, onClose }: { standing: Stand
           <span><strong>{standing.bingos}</strong> bingos</span>
           {standing.first_bingo_at && <span>1st bingo {clock(standing.first_bingo_at)}</span>}
           {standing.blackout_at && <span>⬛ {clock(standing.blackout_at)}</span>}
+          {standing.extras > 0 && <span><strong>+{standing.extras}</strong> bonus</span>}
         </div>
         {completions === null ? <p className="help">Loading…</p> :
           <BingoGrid numbers={standing.numbers} completions={completions} challenges={challenges} />}
         {done.length > 0 && (
           <ul className="feed-entries">
             {done.map((c) => {
-              const n = standing.numbers[c.position];
+              const n = challengeOf(c, standing.numbers);
               return (
                 <li key={c.id}>
-                  {c.photo_path ? <Photo path={c.photo_path} blur={c.photo_blur} /> : <div className="no-photo">🎯</div>}
+                  {c.photo_path ? <Photo path={c.photo_path} blur={c.photo_blur} /> : <div className="no-photo">{c.challenge_number !== null ? '👑' : '🎯'}</div>}
                   <div>
-                    <div><strong>#{n}</strong> <Md text={challenges.get(n)?.text ?? ''} inline /></div>
+                    <div>{c.challenge_number !== null && <span className="bonus-tag">bonus</span>} <strong>#{n}</strong> <Md text={challenges.get(n)?.text ?? ''} inline /></div>
                     <div className="help">{clock(c.completed_at)}{c.note ? ` · ${c.note}` : ''}</div>
                     <PinLine c={c} />
                   </div>

@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { changePin, enter, PIN_RE, rename, signOut, SIGNIN_PIN_RE, useSession } from '../lib/session';
 import type { Level } from '../lib/totals';
+import { Crown } from './Crown';
 
 /** Header chip: nickname + stomach-capacity title, and how far to the next title ("level up"). */
-export function AccountChip({ onOpen, level }: { onOpen: () => void; level: Level | null }) {
+export function AccountChip({ onOpen, level, crown }: { onOpen: () => void; level: Level | null; crown?: boolean }) {
   const s = useSession();
   if (!s) return <button type="button" className="account-chip signed-out" onClick={onOpen}>Sign in</button>;
   return (
     <button type="button" className="account-chip" onClick={onOpen}
       title={level ? `${level.xp} dumplings eaten · Score ${level.score} · Stomach capacity: ${level.tier.name}${level.next ? ` · ${level.span - level.into} more to ${level.next.name}` : ''}` : undefined}>
-      <span className="chip-line"><span className="chip-name">👤 {s.nickname}</span>{level && <span className="rank-tier">{level.tier.name}</span>}</span>
+      <span className="chip-line"><span className="chip-name">👤 {s.nickname}</span>{crown && <Crown />}{level && <span className="rank-tier">{level.tier.name}</span>}</span>
       {level && (
         // Line 2: total dumplings eaten, then progress inside the current title, then the fraction
         // (dumplings since reaching it / dumplings this title spans, ranks.ts L1). Next title name is in the tooltip.

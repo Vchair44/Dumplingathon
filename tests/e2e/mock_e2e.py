@@ -27,7 +27,9 @@ SIG = {'player_enter': {'p_nickname','p_pin','p_create'}, 'player_rename': {'p_t
        'bingo_edit_square': {'p_token','p_position','p_photo_path','p_note','p_photo_blur','p_entry_id'},
        'admin_replace_challenges': {'p_lines'},
        'bingo_mark_dumpling': {'p_token','p_position','p_entry_id'},
-       'bingo_unmark': {'p_token','p_position'}, 'get_app_state': set(), 'is_admin': set(), 'player_sign_out': {'p_token'},
+       'bingo_unmark': {'p_token','p_position'},
+       'bingo_extra_mark': {'p_token','p_number','p_photo_path','p_note','p_lat','p_lng','p_location','p_photo_blur','p_entry_id'},
+       'bingo_extra_edit': {'p_token','p_number','p_photo_path','p_note','p_photo_blur','p_entry_id'}, 'bingo_extra_unmark': {'p_token','p_number'}, 'get_app_state': set(), 'is_admin': set(), 'player_sign_out': {'p_token'},
        'admin_set_pin': {'p_player_id','p_pin'}, 'admin_rename_player': {'p_player_id','p_nickname'},
        'player_pin_status': {'p_token'}, 'player_change_pin': {'p_token','p_new_pin'}}
 PIN = {'short': False}  # 012: does the signed-in player still have a legacy short PIN?
@@ -58,7 +60,7 @@ KIRIN_AGAIN = {**visits[1], 'id': 'v-again', 'photo_path': None, 'notes': None, 
 board = None
 comps = []
 other_board = {'board_id': 'ob1', 'player_id': players[1]['id'], 'nickname': 'P1', 'numbers': list(range(20, 36)), 'excluded': False, 'completed': 5, 'bingos': 1, 'first_bingo_at': iso(NOW()), 'blackout_at': None, 'last_at': iso(NOW())}
-oc = [{'id': 'oc1', 'board_id': 'ob1', 'player_id': players[1]['id'], 'position': 2, 'photo_path': None, 'photo_blur': False, 'note': 'did it', 'retracted': False, 'excluded': False, 'completed_at': iso(NOW() - dt.timedelta(minutes=1)), 'dumpling_entry_id': None, 'lat': 37.1, 'lng': -122.1, 'location_text': '9 Pier St, SF'}]
+oc = [{'id': 'oc1', 'board_id': 'ob1', 'player_id': players[1]['id'], 'position': 2, 'challenge_number': None, 'photo_path': None, 'photo_blur': False, 'note': 'did it', 'retracted': False, 'excluded': False, 'completed_at': iso(NOW() - dt.timedelta(minutes=1)), 'dumpling_entry_id': None, 'lat': 37.1, 'lng': -122.1, 'location_text': '9 Pier St, SF'}]
 def live():
     t = lambda k: S[k] and dt.datetime.fromisoformat(S[k])
     return not S['frozen'] and (not S['open_at'] or NOW() >= t('open_at')) and (not S['close_at'] or NOW() < t('close_at'))
@@ -67,8 +69,12 @@ LB_OVERRIDE = {}      # player_id -> leaderboard fields, for the score tiebreak 
 def standings():
     out = [other_board, {'board_id': 'lb1', 'player_id': LONG['id'], 'nickname': LONG['nickname'], 'numbers': list(range(40, 56)), 'excluded': False, 'completed': 3, 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': iso(NOW())}]
     out += STANDINGS_EXTRA
-    if board: out.append({'board_id': board['id'], 'player_id': TESS, 'nickname': 'Tess', 'numbers': board['numbers'], 'excluded': False, 'completed': len(comps), 'bingos': 0, 'first_bingo_at': None, 'blackout_at': None, 'last_at': None})
-    return out
+    if board:
+        sq = [c for c in comps if c['position'] is not None and not c['retracted'] and not c['excluded']]
+        ex = [c for c in comps if c['challenge_number'] is not None and not c['retracted'] and not c['excluded']]
+        out.append({'board_id': board['id'], 'player_id': TESS, 'nickname': 'Tess', 'numbers': board['numbers'], 'excluded': False, 'completed': len(sq), 'bingos': 10 if len(sq) == 16 else 0,
+                    'first_bingo_at': None, 'blackout_at': iso(NOW()) if len(sq) == 16 else None, 'last_at': None, 'extras': len(ex), 'extras_last_at': iso(NOW()) if ex else None})
+    return [{'extras': 0, 'extras_last_at': None, **o} for o in out]
 async def rest(route):
     req = route.request; u = up.urlparse(req.url)
     hdr[PHASE['p']].add(req.headers.get('x-admin-device') is not None); path = u.path.replace('/rest/v1/', ''); qs = up.parse_qs(u.query)
@@ -82,7 +88,7 @@ async def rest(route):
         if fn == 'is_admin': return await ok(True)
         if fn == 'admin_register_device': return await ok({'admin': True, 'approved': DEV['approved'], 'code': 'AB12CD34', 'enrollment_open': False})
         if fn == 'bingo_mark':
-            comps.append({'id': 'mc%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'photo_path': args['p_photo_path'], 'photo_blur': args['p_photo_blur'], 'note': args['p_note'], 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': args['p_entry_id'], 'lat': args['p_lat'], 'lng': args['p_lng'], 'location_text': args['p_location']})
+            comps.append({'id': 'mc%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'challenge_number': None, 'photo_path': args['p_photo_path'], 'photo_blur': args['p_photo_blur'], 'note': args['p_note'], 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': args['p_entry_id'], 'lat': args['p_lat'], 'lng': args['p_lng'], 'location_text': args['p_location']})
             return await ok('mc')
         if fn == 'admin_replace_challenges':   # 013 A4
             L = args['p_lines']; upd = sum(1 for c in CH if c['number'] <= len(L)); off = sum(1 for c in CH if c['number'] > len(L) and c['active'])
@@ -92,8 +98,19 @@ async def rest(route):
             for i in range(len(CH), len(L)): CH.append({'number': i + 1, 'text': L[i], 'active': True, 'requires_dumpling': False})
             return await ok({'updated': upd, 'added': max(0, len(L) - upd), 'deactivated': off})
         if fn == 'bingo_mark_dumpling':   # legacy (pages loaded before 013)
-            comps.append({'id': 'md%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'photo_path': None, 'photo_blur': False, 'note': None, 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': args['p_entry_id'], 'lat': None, 'lng': None, 'location_text': None})
+            comps.append({'id': 'md%d' % args['p_position'], 'board_id': 'mb1', 'player_id': TESS, 'position': args['p_position'], 'challenge_number': None, 'photo_path': None, 'photo_blur': False, 'note': None, 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': args['p_entry_id'], 'lat': None, 'lng': None, 'location_text': None})
             return await ok('md')
+        if fn == 'bingo_extra_mark':   # 014 X4
+            comps.append({'id': 'mx%d' % args['p_number'], 'board_id': 'mb1', 'player_id': TESS, 'position': None, 'challenge_number': args['p_number'], 'photo_path': args['p_photo_path'], 'photo_blur': args['p_photo_blur'], 'note': args['p_note'], 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': args['p_entry_id'], 'lat': args['p_lat'], 'lng': args['p_lng'], 'location_text': args['p_location']})
+            return await ok('mx')
+        if fn == 'bingo_extra_edit':
+            c = next(c for c in comps if c['challenge_number'] == args['p_number'])
+            c.update(photo_path=args['p_photo_path'], photo_blur=args['p_photo_blur'], note=args['p_note'], dumpling_entry_id=args['p_entry_id'])
+            return await ok(c['id'])
+        if fn == 'bingo_extra_unmark':
+            for c in comps:
+                if c['challenge_number'] == args['p_number']: c['retracted'] = True
+            return await ok(None)
         if fn == 'bingo_edit_square':
             c = next(c for c in comps if c['position'] == args['p_position'])
             c.update(photo_path=args['p_photo_path'], photo_blur=args['p_photo_blur'], note=args['p_note'], dumpling_entry_id=args['p_entry_id'])
@@ -454,6 +471,57 @@ async def main():
         es = [a for f, a in calls if f == 'bingo_edit_square'][-1]
         print('   bingo_edit_square:', es['p_position'], es['p_note'], es['p_photo_blur'], bool(es['p_photo_path']), '| sheet closed:', await pg.locator('.sheet').count() == 0,
               '| post shows note:', await pg.locator('.post.square .post-note', has_text='edited note').count())
+        # CR1 (014) blackout -> 👑 crown + every challenge in number order; bonus challenges complete via bingo_extra_mark.
+        saved = [dict(c) for c in comps]
+        have = {c['position'] for c in comps if c['position'] is not None}
+        for pos in range(16):
+            if pos not in have: comps.append({'id': 'bk%d' % pos, 'board_id': 'mb1', 'player_id': TESS, 'position': pos, 'challenge_number': None, 'photo_path': None, 'photo_blur': False, 'note': None, 'retracted': False, 'excluded': False, 'completed_at': iso(NOW() - dt.timedelta(hours=1)), 'dumpling_entry_id': None, 'lat': None, 'lng': None, 'location_text': None})
+        for c in comps: c['excluded'] = False; c['retracted'] = False
+        await pg.goto(BASE + '/#bingo'); await pg.reload(); await pg.wait_for_selector('.bonus-list .bonus-row', timeout=8000); await pg.wait_for_timeout(300)
+        rows = pg.locator('.bonus-list .bonus-row')
+        nums = [int(t.strip('#')) for t in await pg.locator('.bonus-list .bonus-num').all_inner_texts()]
+        print('CR1 bonus list rows:', await rows.count(), '| active challenges:', sum(1 for c in CH if c['active']), '| numeric order:', nums == sorted(nums),
+              '| on-board rows:', await pg.locator('.bonus-row.board').count(), '| chip crown:', await pg.locator('.account-chip .crown').count(), '| board h2 crown:', await pg.locator('.card h2 .crown').count())
+        first_open = pg.locator('.bonus-row.open').first; n_open = int((await first_open.locator('.bonus-num').inner_text()).strip('#'))
+        await first_open.click(); await pg.wait_for_timeout(300)
+        print('CR1 bonus sheet:', await pg.locator('.sheet .card-head .help').inner_text())
+        await pg.fill('.sheet textarea', 'bonus!'); await pg.click('.sheet button:has-text("Mark complete")'); await pg.wait_for_timeout(900)
+        xm = [a for f, a in calls if f == 'bingo_extra_mark'][-1]
+        print('CR1 bingo_extra_mark number ok:', xm['p_number'] == n_open, '| note:', xm['p_note'], '| row now done:', await pg.locator('.bonus-row.done').count(), '| stat:', ' '.join((await pg.locator('.bingo-stats').inner_text()).split()))
+        await pg.locator('.account-chip .crown').click(force=True); await pg.wait_for_timeout(200)
+        print('CR1 chip crown tap: tip:', await pg.locator('.crown-tip').inner_text() if await pg.locator('.crown-tip').count() else None, '| account sheet opened:', await pg.locator('.sheet').count() > 0)
+        for w in (390, 320):
+            await pg.set_viewport_size({'width': w, 'height': 800}); await pg.wait_for_timeout(200)
+            print('CR1 %d: page overflow-x:' % w, await pg.evaluate('document.documentElement.scrollWidth > innerWidth'),
+                  '| chip crown visible:', await pg.locator('.account-chip .crown').evaluate('e => { const r = e.getBoundingClientRect(), c = e.closest(".account-chip").getBoundingClientRect(); return r.width > 0 && r.right <= c.right + 0.5; }'),
+                  '| bonus rows fit:', await pg.evaluate('[...document.querySelectorAll(".bonus-row")].every(r => r.scrollWidth <= r.clientWidth + 1)'))
+            await pg.screenshot(path='tests/e2e/shots/blackout_%d.png' % w)
+            await pg.locator('.bonus-card').screenshot(path='tests/e2e/shots/bonus_list_%d.png' % w)
+        await pg.set_viewport_size({'width': 390, 'height': 844})
+        await pg.goto(BASE + '/#board'); await pg.reload(); await pg.wait_for_timeout(1200)
+        bonus_post = pg.locator('.post.square', has_text='bonus challenge #%d' % n_open)
+        print('CR1 feed bonus post:', await bonus_post.count(), '| crown on it:', await bonus_post.locator('.crown').count(), '| crowns on non-Tess posts:', await pg.locator('.post').filter(has_not_text='Tess').locator('.crown').count())
+        await pg.locator('.lb-card[data-board=bingo]').click(); await pg.wait_for_timeout(300)
+        print('CR1 bingo board top row:', ' '.join((await pg.locator('.lb-card.open .lb-rows li').first.inner_text()).split()), '| crowns on bingo board:', await pg.locator('.lb-card.open .crown').count(),
+              '| crowns on score board:', await pg.locator('.lb-card[data-board=dumplings] .crown').count())
+        await pg.locator('.lb-card.open .lb-rows li .crown').first.hover(force=True); await pg.wait_for_timeout(200)
+        print('CR1 hover tip:', await pg.locator('.crown-tip').inner_text() if await pg.locator('.crown-tip').count() else None, '| board viewer opened by hover:', await pg.locator('.sheet').count() > 0)
+        await pg.set_viewport_size({'width': 320, 'height': 700}); await pg.wait_for_timeout(200)
+        await pg.locator('.lb-card.open .lb-rows li .crown').first.click(force=True); await pg.wait_for_timeout(200)
+        print('CR1 320 row crown tap: tip:', await pg.locator('.crown-tip').count(), '| tip on screen:', await pg.locator('.crown-tip').evaluate('e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }'),
+              '| board viewer opened:', await pg.locator('.sheet').count() > 0)
+        await pg.screenshot(path='tests/e2e/shots/crown_tip_320.png')
+        await pg.locator('.post .name-btn', has_text='Tess').first.click(); await pg.wait_for_timeout(400)
+        print('CR1 player card crown:', await pg.locator('.person-card .crown').count(), '| feed title crown:', await pg.locator('.feed-title .crown').count())
+        await pg.set_viewport_size({'width': 390, 'height': 844})
+        # Lost blackout: one square denied -> crown gone, list locked, bonus kept.
+        next(c for c in comps if c['position'] == 0)['excluded'] = True
+        await pg.goto(BASE + '/#bingo'); await pg.reload(); await pg.wait_for_timeout(1200)
+        print('CR2 lost blackout: chip crown:', await pg.locator('.account-chip .crown').count(), '| list shown:', await pg.locator('.bonus-card').count(), '| locked text:', await pg.locator('.bonus-card .help', has_text='locked').count(),
+              '| open rows disabled:', await pg.locator('.bonus-row.open').first.is_disabled(), '| done kept:', await pg.locator('.bonus-row.done').count())
+        await pg.locator('.bonus-row.done').first.click(); await pg.wait_for_timeout(300)
+        print('CR2 done bonus sheet: edit btn:', await pg.locator('.sheet button:has-text("✏️ Edit")').count(), '| unmark btn:', await pg.locator('.sheet button:has-text("Unmark this challenge")').count(), '| mark form:', await pg.locator('.sheet button:has-text("Mark complete")').count())
+        comps[:] = saved
         PHASE['p'] = 'admin'
         await pg.goto(BASE + '/admin'); await pg.wait_for_timeout(700)
         print('L1 login: email inputs:', await pg.locator('form input[type=email]').count(), '| other-account link:', await pg.locator('text=/different account/').count(), '| password field:', await pg.locator('#ap').count())

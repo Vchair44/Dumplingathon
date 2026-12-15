@@ -23,7 +23,8 @@ export interface Completion {
   id: string;
   board_id: string;
   player_id: string;
-  position: number;
+  position: number | null;          // board square 0..15; null for a bonus challenge (014 X1)
+  challenge_number: number | null;  // bonus challenge (after a blackout); null for a board square
   photo_path: string | null;
   photo_blur: boolean;
   note: string | null;
@@ -47,20 +48,26 @@ export interface Standing {
   first_bingo_at: string | null;
   blackout_at: string | null;
   last_at: string | null;
+  extras: number;                 // 014 X3: counted bonus challenges
+  extras_last_at: string | null;
 }
 
 export interface Challenge { number: number; text: string; active: boolean }
 
 export const COMPLETION_COLS =
-  'id, board_id, player_id, position, photo_path, photo_blur, note, retracted, excluded, completed_at, dumpling_entry_id, lat, lng, location_text';
+  'id, board_id, player_id, position, challenge_number, photo_path, photo_blur, note, retracted, excluded, completed_at, dumpling_entry_id, lat, lng, location_text';
 
 export const BINGO_TABLES = ['bingo_boards', 'bingo_completions', 'bingo_challenges'];
 
 /** Positions that count on the client side (server also checks linked dumplings, board exclusion). */
 /** Squares that count: not retracted, not denied (mirrors bingo_counted; 013 A2: the dumpling doesn't matter). */
 export function countedPositions(completions: Completion[]): Set<number> {
-  return new Set(completions.filter((c) => !c.retracted && !c.excluded).map((c) => c.position));
+  return new Set(completions.filter((c) => !c.retracted && !c.excluded && c.position !== null).map((c) => c.position!));
 }
+/** The challenge number a completion is for: its bonus number, or the number on its board square. */
+export const challengeOf = (c: Completion, numbers: number[]) => c.challenge_number ?? numbers[c.position ?? -1];
+/** 👑 Completionist: a current blackout on a board the hosts haven't denied (014). */
+export const hasCrown = (s: Standing | null | undefined) => !!s && !!s.blackout_at && !s.excluded;
 export const completeLines = (counted: Set<number>) => LINES.filter((l) => l.every((p) => counted.has(p)));
 
 export async function loadChallenges(): Promise<Map<number, Challenge>> {
@@ -99,6 +106,16 @@ export const markSquare = (position: number, photoPath: string | null, note: str
 export const editSquare = (position: number, photoPath: string | null, note: string, blur: boolean, entryId: string | null) =>
   rpc<string>('bingo_edit_square', { p_position: position, p_photo_path: photoPath, p_note: note, p_photo_blur: blur && !!photoPath, p_entry_id: entryId });
 export const unmarkSquare = (position: number) => rpc<null>('bingo_unmark', { p_position: position });
+/** 014 X4: bonus challenges (any active challenge not on my board), only while I have a blackout. */
+export const markExtra = (number: number, photoPath: string | null, note: string, pin: Pin | null, blur = false, entryId: string | null = null) =>
+  rpc<string>('bingo_extra_mark', {
+    p_number: number, p_photo_path: photoPath, p_note: note,
+    p_lat: pin?.lat ?? null, p_lng: pin?.lng ?? null, p_location: pin?.address ?? null,
+    p_photo_blur: blur && !!photoPath, p_entry_id: entryId,
+  });
+export const editExtra = (number: number, photoPath: string | null, note: string, blur: boolean, entryId: string | null) =>
+  rpc<string>('bingo_extra_edit', { p_number: number, p_photo_path: photoPath, p_note: note, p_photo_blur: blur && !!photoPath, p_entry_id: entryId });
+export const unmarkExtra = (number: number) => rpc<null>('bingo_extra_unmark', { p_number: number });
 
 export function clock(iso: string | null): string {
   if (!iso) return '—';
