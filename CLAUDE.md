@@ -78,8 +78,9 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
   other active challenge: a `bingo_completions` row with `position` NULL + `challenge_number` (CHECK: exactly one set;
   one per board+number). RPCs `bingo_extra_mark/edit/unmark`; mark/edit need the blackout, unmark always works; losing
   the blackout keeps done extras. `bingo_counted` = squares only, so all square stats are unchanged; `bingo_standings`
-  adds `extras`, `extras_last_at`. 👑 crown (`<Crown>`, "Completionist much?") = `hasCrown(standing)`: feed posts,
-  header chip, player card, Bingo board only. Client code must use `challengeOf(c, numbers)`, never `numbers[c.position]`.
+  adds `extras`, `extras_last_at`. Crowns = `crownTier(standing, challenges)`: **silver** 👑 (greyed via CSS, "Blackout!")
+  for a current blackout; **gold** 👑 ("Completionist much?") once every other active challenge is a counted bonus too
+  (all 64). Shown via `<CrownFor>` on feed posts, header chip, player card, Bingo board only. Client code must use `challengeOf(c, numbers)`, never `numbers[c.position]`.
 - **Comments + reactions (015):** `post_comments` / `post_reactions` target exactly one post (`visit_id` XOR
   `completion_id`). Writes only via `comment_add`, `comment_delete` (author sets `deleted`), `react_toggle` (flips
   `active`; keys heart/yum/fire/dumpling/lol ↔ ❤️😋🔥🥟😂 in `src/lib/social.ts`). Admins flip `excluded`. RLS: players

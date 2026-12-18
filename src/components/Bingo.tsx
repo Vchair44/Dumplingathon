@@ -1,7 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { AppState } from '../lib/appState';
 import {
-  BINGO_TABLES, COMPLETION_COLS, challengeOf, clock, completeLines, countedPositions, editExtra, editSquare, hasCrown, lockBoard,
+  BINGO_TABLES, COMPLETION_COLS, challengeOf, clock, completeLines, countedPositions, crownTier, editExtra, editSquare, lockBoard,
   markExtra, markSquare, unmarkExtra, unmarkSquare,
   type Challenge, type Completion, type MyBingo, type MyDumpling, type Standing,
 } from '../lib/bingo';
@@ -14,7 +14,7 @@ import { Photo } from './Photo';
 import { FrozenNotice } from './Home';
 import { PhotoInput } from './PhotoInput';
 import { Md } from './Md';
-import { Crown } from './Crown';
+import { CrownFor } from './Crown';
 
 // ---------------------------------------------------------------------
 // Grid (shared: my board, other players' boards)
@@ -177,7 +177,7 @@ function PlayBoard({ my, app, playerId }: { my: MyBingo; app: AppState; playerId
         </div>
       )}
       <section className="card">
-        <h2>🎯 My board {hasCrown(my.standing) && <Crown />}</h2>
+        <h2>🎯 My board <CrownFor tier={crownTier(my.standing, my.challenges)} /></h2>
         <div className="bingo-stats">
           <span><strong>{counted.size}</strong>/16 squares</span>
           <span><strong>{lines.length}</strong> bingo{lines.length === 1 ? '' : 's'}</span>
@@ -211,7 +211,7 @@ function PlayBoard({ my, app, playerId }: { my: MyBingo; app: AppState; playerId
             await my.reload().catch(() => {});
             if (marked && open.kind === 'square' && !counted.has(open.position)) {
               const after = completeLines(new Set([...counted, open.position]));
-              if (counted.size + 1 === 16) setCelebrate('⬛⬛ BLACKOUT! ⬛⬛ 👑 Every challenge is unlocked below.');
+              if (counted.size + 1 === 16) setCelebrate('⬛⬛ BLACKOUT! ⬛⬛ Silver crown earned. Finish every challenge below for gold.');
               else if (after.length > before) setCelebrate(after.length === 1 ? '🎉 BINGO! 🎉' : `🎉 BINGO #${after.length}! 🎉`);
             }
             setOpen(null);
@@ -468,7 +468,7 @@ export function BoardViewer({ standing, challenges, onClose }: { standing: Stand
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${standing.nickname}'s board`}>
         <div className="card-head">
-          <h2>{standing.nickname}'s board {hasCrown(standing) && <Crown />}</h2>
+          <h2>{standing.nickname}'s board <CrownFor tier={crownTier(standing, challenges)} /></h2>
           <button type="button" className="link" onClick={onClose}>close</button>
         </div>
         <div className="bingo-stats">

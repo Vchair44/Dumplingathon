@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { DUMPLING_FIELDS, EXTRA_RATINGS, FINAL_EMOJI, VISIT_FIELDS } from '../config/fields';
-import { COMPLETION_COLS, challengeOf, hasCrown, loadChallenges, type Challenge, type Completion, type Standing } from '../lib/bingo';
+import { COMPLETION_COLS, challengeOf, crownTier, loadChallenges, type Challenge, type Completion, type CrownTier, type Standing } from '../lib/bingo';
 import { debugLog } from '../lib/debug';
 import { blurKey, type FormValues } from '../lib/formModel';
 import { timeAgo, useLiveRefresh, type LiveStatus } from '../lib/live';
@@ -10,7 +10,7 @@ import { BoardViewer, PinLine, SquareEditForm } from './Bingo';
 import { DumplingForm, type EditSeed } from './DumplingForm';
 import { Photo } from './Photo';
 import { Md } from './Md';
-import { Crown } from './Crown';
+import { CrownFor } from './Crown';
 import { PostSocial } from './Social';
 import { COMMENT_COLS, postKey, REACTION_COLS, SOCIAL_TABLES, type PostComment, type PostReaction } from '../lib/social';
 import { RANK_SCALE_MIN, STOMACH_TIERS, stomachTier, tierMin } from '../config/ranks';
@@ -43,7 +43,7 @@ type Board = 'dumplings' | 'rank' | 'bingo';
 
 interface RankRow {
   key: string; name: string; me: boolean; onClick?: () => void;
-  crown?: boolean;  // 👑 (bingo board only)
+  crown?: CrownTier | null;  // 👑 silver/gold (bingo board only)
   sort: number[];   // ranking key (ties share a rank)
   short: string;    // score shown in the collapsed card
   cells: string[];  // extra columns in the expanded view
@@ -79,7 +79,7 @@ function LeaderCard({ board, title, rows, cols, open, onToggle, loading, empty, 
             {ranked.slice(0, TOP_N).map((r) => (
               <li key={r.key} className={r.me ? 'me' : ''}>
                 <span className="rank">{medal(r.rank)}</span>
-                <span className="who" title={r.name}>{r.crown && <Crown />}{r.name}</span>
+                <span className="who" title={r.name}><CrownFor tier={r.crown} />{r.name}</span>
                 <span className="score">{r.short}</span>
               </li>
             ))}
@@ -106,7 +106,7 @@ function LeaderCard({ board, title, rows, cols, open, onToggle, loading, empty, 
               {ranked.map((r) => (
                 <li key={r.key} className={`lb-row ${r.me ? 'me' : ''} ${r.onClick ? 'tappable' : ''}`} style={grid} onClick={r.onClick}>
                   <span className="rank">{medal(r.rank)}</span>
-                  <span className="who" title={r.name}>{r.crown && <Crown />}{r.name}{r.me && ' (you)'}</span>
+                  <span className="who" title={r.name}><CrownFor tier={r.crown} />{r.name}{r.me && ' (you)'}</span>
                   {r.cells.map((c, i) => <span key={i} className="num-col">{c}</span>)}
                   {r.sub && <span className="lb-sub">{r.sub}</span>}
                 </li>
@@ -204,7 +204,8 @@ export function Feed({ playerId, admin, onEdited }: {
 
   const boardById = useMemo(() => new Map(standings.map((s) => [s.board_id, s])), [standings]);
   // 👑 Completionist (014): players with a current blackout on a board that isn't denied.
-  const crowned = useMemo(() => new Set(standings.filter(hasCrown).map((s) => s.player_id)), [standings]);
+  const crowned = useMemo(() => new Map(standings.map((s) => [s.player_id, crownTier(s, challenges)])), [standings, challenges]);
+  const crownOf = (id: string) => crowned.get(id) ?? null;
   const entryById = useMemo(() => {
     const m = new Map<string, { e: EntryRow; v: VisitRow }>();
     for (const v of visits ?? []) for (const e of v.dumpling_entries) m.set(e.id, { e, v });
@@ -261,7 +262,7 @@ export function Feed({ playerId, admin, onEdited }: {
   const bingoRows: RankRow[] = standings
     .filter((s) => !s.excluded && s.completed > 0)
     .map((s) => ({
-      key: s.board_id, name: s.nickname, me: s.player_id === playerId, onClick: () => setViewing(s), crown: hasCrown(s),
+      key: s.board_id, name: s.nickname, me: s.player_id === playerId, onClick: () => setViewing(s), crown: crownTier(s, challenges),
       short: s.blackout_at ? (s.extras > 0 ? `⬛ +${s.extras}` : '⬛ 16/16') : s.bingos > 0 ? `${s.bingos} bingo${s.bingos === 1 ? '' : 's'}` : `${s.completed}/16`,
       cells: [s.blackout_at ? '⬛' : String(s.bingos), s.extras > 0 ? `${s.completed}+${s.extras}` : `${s.completed}/16`],
       sub: `1st bingo ${shortTime(s.first_bingo_at)} · blackout ${shortTime(s.blackout_at)}${s.extras > 0 ? ` · +${s.extras} bonus` : ''}`,
@@ -311,13 +312,13 @@ export function Feed({ playerId, admin, onEdited }: {
       </div>}
 
       <div className="feed-title">
-        <h2 className="section-title">{person ? <>{nameOf(person)}'s feed{crowned.has(person) && <Crown />}</> : 'Feed'}</h2>
+        <h2 className="section-title">{person ? <>{nameOf(person)}'s feed<CrownFor tier={crownOf(person)} /></> : 'Feed'}</h2>
         <LiveDot status={status} />
       </div>
       {person && (
         <section className="card person-card">
           <div className="card-head">
-            <strong>{crowned.has(person) && <Crown />}🥟 {rankOf(person).value} XP · {stomachTier(rankOf(person).value, rankMax).tier.name} · Score {scoreOf(person)}</strong>
+            <strong><CrownFor tier={crownOf(person)} />🥟 {rankOf(person).value} XP · {stomachTier(rankOf(person).value, rankMax).tier.name} · Score {scoreOf(person)}</strong>
             <button type="button" className="link" onClick={() => setPerson(null)}>← everyone</button>
           </div>
           <div className="help">Dumpling XP: +1 per dumpling eaten (denied ones don't count). Titles scale to {rankMax}: 30, or the top eater's XP if higher. Score only counts 3 per restaurant.</div>
@@ -336,11 +337,11 @@ export function Feed({ playerId, admin, onEdited }: {
 
       {visits === null ? <p className="help">Loading…</p> : items.length === 0 ? <p className="help">Nothing here yet.</p> :
         items.map((it) => it.kind === 'visit' ? (
-          <VisitPost key={`v-${it.v.id}`} v={it.v} scored={visitScores.get(it.v.id)} name={nameOf(it.v.player_id, it.v.nickname)} rank={rankOf(it.v.player_id)} crown={crowned.has(it.v.player_id)} mine={it.v.player_id === playerId}
+          <VisitPost key={`v-${it.v.id}`} v={it.v} scored={visitScores.get(it.v.id)} name={nameOf(it.v.player_id, it.v.nickname)} rank={rankOf(it.v.player_id)} crown={crownOf(it.v.player_id)} mine={it.v.player_id === playerId}
             admin={admin} pending={pending} onDeny={deny} onEdit={() => editVisit(it.v)} onPerson={() => setPerson(it.v.player_id)}
             social={socialFor({ visit_id: it.v.id })} />
         ) : (
-          <SquarePost key={`c-${it.c.id}`} c={it.c} name={nameOf(it.c.player_id)} rank={rankOf(it.c.player_id)} crown={crowned.has(it.c.player_id)} board={boardById.get(it.c.board_id)!}
+          <SquarePost key={`c-${it.c.id}`} c={it.c} name={nameOf(it.c.player_id)} rank={rankOf(it.c.player_id)} crown={crownOf(it.c.player_id)} board={boardById.get(it.c.board_id)!}
             challenges={challenges} linked={it.c.dumpling_entry_id ? entryById.get(it.c.dumpling_entry_id) : undefined}
             mine={it.c.player_id === playerId} admin={admin} pending={pending} onDeny={deny} onPerson={() => setPerson(it.c.player_id)}
             onEdit={() => editSquare(it.c)} social={socialFor({ completion_id: it.c.id })} />
@@ -464,7 +465,7 @@ function Ratings({ e }: { e: EntryRow }) {
 }
 
 function VisitPost({ v, scored, name, rank, crown, mine, admin, pending, onDeny, onEdit, onPerson, social }: {
-  v: VisitRow; scored: number | undefined; name: string; rank: Rank; crown: boolean; mine: boolean; admin?: boolean; pending: Set<string>;
+  v: VisitRow; scored: number | undefined; name: string; rank: Rank; crown: CrownTier | null; mine: boolean; admin?: boolean; pending: Set<string>;
   onDeny: (table: string, id: string, next: boolean) => void; onEdit: () => void; onPerson: () => void; social: ReactNode;
 }) {
   const entries = v.dumpling_entries.filter((e) => !e.replaced);
@@ -476,7 +477,7 @@ function VisitPost({ v, scored, name, rank, crown, mine, admin, pending, onDeny,
       <button type="button" className="avatar-btn" onClick={onPerson}><Avatar name={name} /></button>
       <div className="post-body">
         <div className="post-head">
-          <button type="button" className="name-btn" onClick={onPerson}>{name}</button>{crown && <Crown />} <RankBar {...rank} /> <span className="help">· {timeAgo(v.created_at)}{v.edited_at ? ' · edited' : ''}</span>
+          <button type="button" className="name-btn" onClick={onPerson}>{name}</button><CrownFor tier={crown} /> <RankBar {...rank} /> <span className="help">· {timeAgo(v.created_at)}{v.edited_at ? ' · edited' : ''}</span>
           {admin && <DenyBtn denied={v.excluded} busy={pending.has(v.id)} onClick={() => onDeny('restaurant_visits', v.id, !v.excluded)} />}
         </div>
         <div className="post-text">
@@ -516,7 +517,7 @@ function VisitPost({ v, scored, name, rank, crown, mine, admin, pending, onDeny,
 }
 
 function SquarePost({ c, name, rank, crown, board, challenges, linked, mine, admin, pending, onDeny, onPerson, onEdit, social }: {
-  c: Completion; name: string; rank: Rank; crown: boolean; board: Standing; challenges: Map<number, Challenge>;
+  c: Completion; name: string; rank: Rank; crown: CrownTier | null; board: Standing; challenges: Map<number, Challenge>;
   linked?: { e: EntryRow; v: VisitRow }; mine: boolean; admin?: boolean; pending: Set<string>;
   onDeny: (table: string, id: string, next: boolean) => void; onPerson: () => void; onEdit: () => void; social: ReactNode;
 }) {
@@ -529,7 +530,7 @@ function SquarePost({ c, name, rank, crown, board, challenges, linked, mine, adm
       <button type="button" className="avatar-btn" onClick={onPerson}><Avatar name={name} /></button>
       <div className="post-body">
         <div className="post-head">
-          <button type="button" className="name-btn" onClick={onPerson}>{name}</button>{crown && <Crown />} <RankBar {...rank} /> <span className="help">· {timeAgo(c.completed_at)}</span>
+          <button type="button" className="name-btn" onClick={onPerson}>{name}</button><CrownFor tier={crown} /> <RankBar {...rank} /> <span className="help">· {timeAgo(c.completed_at)}</span>
           {/* Whole-board denial is no longer offered; a board denied earlier can still be approved from any of its squares. */}
           {admin && (board.excluded
             ? <DenyBtn denied busy={pending.has(board.board_id)} onClick={() => onDeny('bingo_boards', board.board_id, false)} />

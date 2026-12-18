@@ -560,7 +560,20 @@ async def main():
         await pg.fill('.sheet textarea', 'bonus!'); await pg.click('.sheet button:has-text("Mark complete")'); await pg.wait_for_timeout(900)
         xm = [a for f, a in calls if f == 'bingo_extra_mark'][-1]
         print('CR1 bingo_extra_mark number ok:', xm['p_number'] == n_open, '| note:', xm['p_note'], '| row now done:', await pg.locator('.bonus-row.done').count(), '| stat:', ' '.join((await pg.locator('.bingo-stats').inner_text()).split()))
+        print('CR1 blackout + 1 bonus = silver: chip:', await pg.locator('.account-chip .crown').get_attribute('class'), '| gold anywhere:', await pg.locator('.crown.gold').count())
         await pg.locator('.account-chip .crown').click(force=True); await pg.wait_for_timeout(200)
+        print('CR1 silver tip:', await pg.locator('.crown-tip').inner_text() if await pg.locator('.crown-tip').count() else None,
+              '| tip under crown, on screen:', await pg.evaluate('(() => { const t = document.querySelector(".crown-tip").getBoundingClientRect(), c = document.querySelector(".account-chip .crown").getBoundingClientRect(); return t.top >= c.bottom && t.left >= 0 && t.right <= innerWidth; })()'),
+              '| tip not grey:', await pg.locator('.crown-tip').evaluate('e => !e.closest(".crown")'))
+        await pg.screenshot(path='tests/e2e/shots/crown_silver.png', clip={'x': 0, 'y': 0, 'width': 390, 'height': 260})
+        await pg.wait_for_timeout(2000)
+        # every other active challenge as a bonus -> gold
+        for ch in CH:
+            if ch['active'] and ch['number'] not in board['numbers'] and not any(c['challenge_number'] == ch['number'] for c in comps):
+                comps.append({'id': 'gx%d' % ch['number'], 'board_id': 'mb1', 'player_id': TESS, 'position': None, 'challenge_number': ch['number'], 'photo_path': None, 'photo_blur': False, 'note': None, 'retracted': False, 'excluded': False, 'completed_at': iso(NOW()), 'dumpling_entry_id': None, 'lat': None, 'lng': None, 'location_text': None})
+        await pg.reload(); await pg.wait_for_selector('.bonus-list .bonus-row', timeout=8000); await pg.wait_for_timeout(300)
+        await pg.screenshot(path='tests/e2e/shots/crown_gold.png', clip={'x': 0, 'y': 0, 'width': 390, 'height': 260})
+        print('CR1 all 64 done = gold: chip:', await pg.locator('.account-chip .crown').get_attribute('class'), '| silver anywhere:', await pg.locator('.crown.silver').count(), '| open rows left:', await pg.locator('.bonus-row.open').count())
         print('CR1 chip crown tap: tip:', await pg.locator('.crown-tip').inner_text() if await pg.locator('.crown-tip').count() else None, '| account sheet opened:', await pg.locator('.sheet').count() > 0)
         for w in (390, 320):
             await pg.set_viewport_size({'width': w, 'height': 800}); await pg.wait_for_timeout(200)
@@ -571,7 +584,7 @@ async def main():
             await pg.locator('.bonus-card').screenshot(path='tests/e2e/shots/bonus_list_%d.png' % w)
         await pg.set_viewport_size({'width': 390, 'height': 844})
         await pg.goto(BASE + '/#board'); await pg.reload(); await pg.wait_for_timeout(1200)
-        bonus_post = pg.locator('.post.square', has_text='bonus challenge #%d' % n_open)
+        bonus_post = pg.locator('.post.square', has_text='bonus challenge #%d:' % n_open)
         print('CR1 feed bonus post:', await bonus_post.count(), '| crown on it:', await bonus_post.locator('.crown').count(), '| crowns on non-Tess posts:', await pg.locator('.post').filter(has_not_text='Tess').locator('.crown').count())
         await pg.locator('.lb-card[data-board=bingo]').click(); await pg.wait_for_timeout(300)
         print('CR1 bingo board top row:', ' '.join((await pg.locator('.lb-card.open .lb-rows li').first.inner_text()).split()), '| crowns on bingo board:', await pg.locator('.lb-card.open .crown').count(),
@@ -587,6 +600,7 @@ async def main():
         print('CR1 player card crown:', await pg.locator('.person-card .crown').count(), '| feed title crown:', await pg.locator('.feed-title .crown').count())
         await pg.set_viewport_size({'width': 390, 'height': 844})
         # Lost blackout: one square denied -> crown gone, list locked, bonus kept.
+        comps[:] = [c for c in comps if not c['id'].startswith('gx')]   # back to 1 bonus, so open rows exist
         next(c for c in comps if c['position'] == 0)['excluded'] = True
         await pg.goto(BASE + '/#bingo'); await pg.reload(); await pg.wait_for_timeout(1200)
         print('CR2 lost blackout: chip crown:', await pg.locator('.account-chip .crown').count(), '| list shown:', await pg.locator('.bonus-card').count(), '| locked text:', await pg.locator('.bonus-card .help', has_text='locked').count(),

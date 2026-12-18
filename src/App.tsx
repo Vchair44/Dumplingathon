@@ -7,7 +7,7 @@ import { DumplingForm } from './components/DumplingForm';
 import { Feed } from './components/Feed';
 import { FrozenNotice, HeaderCountdown, Home, RulesCard } from './components/Home';
 import { useAppState } from './lib/appState';
-import { hasCrown, useMyBingo } from './lib/bingo';
+import { crownTier, useMyBingo } from './lib/bingo';
 import { debugEnabled, debugLog } from './lib/debug';
 import { useRoute } from './lib/router';
 import { checkPinStatus, useSession } from './lib/session';
@@ -53,7 +53,7 @@ export default function App() {
       {SITE_LABEL && <div className="site-label">🧪 {SITE_LABEL} SITE: separate test database, not the real game</div>}
       <header className="top">
         <div className="top-row">
-          <AccountChip onOpen={() => setAccountOpen(true)} level={levelOf(scores, session?.playerId)} crown={hasCrown(my.standing)} />
+          <AccountChip onOpen={() => setAccountOpen(true)} level={levelOf(scores, session?.playerId)} crown={crownTier(my.standing, my.challenges)} />
           <HeaderCountdown app={app} />
         </div>
         <div className="title-row">

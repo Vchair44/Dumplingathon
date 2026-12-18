@@ -66,8 +66,18 @@ export function countedPositions(completions: Completion[]): Set<number> {
 }
 /** The challenge number a completion is for: its bonus number, or the number on its board square. */
 export const challengeOf = (c: Completion, numbers: number[]) => c.challenge_number ?? numbers[c.position ?? -1];
-/** 👑 Completionist: a current blackout on a board the hosts haven't denied (014). */
-export const hasCrown = (s: Standing | null | undefined) => !!s && !!s.blackout_at && !s.excluded;
+export type CrownTier = 'silver' | 'gold';
+/**
+ * Crowns (014): 🥈 silver = a current blackout on a board the hosts haven't denied;
+ * 🥇 gold ("Completionist") = that, plus every other ACTIVE challenge completed as a bonus (all 64 when 64 are active).
+ * `extras` counts counted bonus rows; one for a challenge deactivated later still counts, which can only make
+ * gold easier in that rare case.
+ */
+export function crownTier(s: Standing | null | undefined, challenges: Map<number, Challenge>): CrownTier | null {
+  if (!s || !s.blackout_at || s.excluded) return null;
+  const needed = [...challenges.values()].filter((c) => c.active && !s.numbers.includes(c.number)).length;
+  return challenges.size > 0 && s.extras >= needed ? 'gold' : 'silver';
+}
 export const completeLines = (counted: Set<number>) => LINES.filter((l) => l.every((p) => counted.has(p)));
 
 export async function loadChallenges(): Promise<Map<number, Challenge>> {
