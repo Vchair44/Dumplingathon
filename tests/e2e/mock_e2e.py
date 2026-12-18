@@ -328,9 +328,10 @@ async def main():
         print('   legacy entry img fell back to full:', (await eimg.get_attribute('src')).endswith('aaaa.jpg'), '| fallback event:', any(e == 'photo.thumb.fallback' for e, _ in dbg))
         print('   full-size GETs on feed load (want only the legacy one):', [g for g in store['gets'] if not g.endswith('_t.jpg')])
         print('5 tab label:', await pg.locator('.tabs a.on').inner_text(), '| href:', await pg.locator('.tabs a.on').get_attribute('href'))
-        dc, bc = pg.locator('.lb-card[data-board=dumplings]'), pg.locator('.lb-card[data-board=bingo]')
-        db, bb = await dc.bounding_box(), await bc.bounding_box()
-        print('  side by side:', abs(db['y'] - bb['y']) < 1 and db['x'] + db['width'] <= bb['x'] and bb['x'] + bb['width'] <= 390, '| widths:', round(db['width']), round(bb['width']))
+        dc, bc, rc = pg.locator('.lb-card[data-board=dumplings]'), pg.locator('.lb-card[data-board=bingo]'), pg.locator('.lb-card[data-board=rank]')
+        db, bb, rb = await dc.bounding_box(), await bc.bounding_box(), await rc.bounding_box()
+        print('  side by side (score | rank):', abs(db['y'] - rb['y']) < 1 and db['x'] + db['width'] <= rb['x'] and rb['x'] + rb['width'] <= 390, '| widths:', round(db['width']), round(rb['width']),
+              '| bingo below, full width:', bb['y'] > db['y'] + db['height'] - 1 and bb['width'] > db['width'] * 1.8, '| order:', await pg.locator('.lb-grid > .lb-card').evaluate_all('es => es.map(e => e.dataset.board)'))
         print('  collapsed rows (top3):', await dc.locator('li').count(), await bc.locator('li').count(), '| medals:', await dc.locator('.rank').all_inner_texts(), '| show all btn:', await pg.locator('text=/Show everyone/').count())
         lw = dc.locator('.who', has_text='Bartholomew')
         print('  long nick ellipsized:', await lw.evaluate('e => [e.scrollWidth > e.clientWidth, getComputedStyle(e).textOverflow, e.clientWidth]'),
@@ -349,6 +350,24 @@ async def main():
         print('M1 360 header/value alignment:', await pg.evaluate(ALIGN))
         await pg.screenshot(path='tests/e2e/shots/lb_expanded_dumplings_360.png')
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(200)
+        # RK1 rank board: Dumpling XP, highest first (titles), ties -> earlier last_counted_at.
+        await rc.click(); await pg.wait_for_timeout(300)
+        rk = [' '.join(x.split()) for x in await pg.locator('.lb-card.open .lb-rows li').all_inner_texts()]
+        print('RK1 rank board: open:', await pg.locator('.lb-card.open').get_attribute('data-board'), '| head:', ' '.join((await pg.locator('.lb-card.open .lb-th').inner_text()).split()), '| top 4:', rk[:4])
+        xs = [int(x.split()[-1]) for x in rk]
+        print('RK1 XP descending:', xs == sorted(xs, reverse=True), '| rows:', len(xs), '| hint:', await pg.locator('.lb-card.open .help').inner_text())
+        for w in (390, 360, 320):
+            await pg.set_viewport_size({'width': w, 'height': 844}); await pg.wait_for_timeout(200)
+            print('RK1 %d alignment:' % w, await pg.evaluate(ALIGN), '| long title fits:', await pg.locator('.lb-card.open .lb-rows .num-col').evaluate_all('es => es.every(e => e.scrollWidth <= e.clientWidth + 1)'))
+            await pg.screenshot(path='tests/e2e/shots/lb_rank_%d.png' % w)
+        await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(200)
+        await pg.locator('.lb-card.open .lb-head').click(); await pg.wait_for_timeout(200)
+        for w in (320, 700):
+            await pg.set_viewport_size({'width': w, 'height': 844}); await pg.wait_for_timeout(200)
+            print('RK1 collapsed %d: card tops:' % w, [round((await x.bounding_box())['y']) for x in (dc, rc, bc)], '| overflow-x:', await pg.evaluate('document.documentElement.scrollWidth > innerWidth'))
+            await pg.screenshot(path='tests/e2e/shots/lb_collapsed_%d.png' % w)
+        await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(200)
+        await dc.click(); await pg.wait_for_timeout(300)
         print('S5 score-only board: switch gone:', await pg.locator('.lb-card.open button:has-text("Most unique")').count() == 0,
               '| ranked by score:', [x.replace('\n', ' ') for x in (await pg.locator('.lb-card.open .lb-rows li').all_inner_texts())[:3]])
         # SC1 score tiebreaks: score -> XP (total eaten) -> earliest to get there (last_counted_at). Full ties share a medal.

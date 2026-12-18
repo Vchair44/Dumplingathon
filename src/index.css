@@ -286,6 +286,12 @@ header.top .title-row h1 { margin: 0 !important; font-size: 1.2rem; line-height:
 /* ---- Leaderboard tab: side-by-side boards, tap to expand ---- */
 .lb-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .lb-grid > .lb-card { min-width: 0; padding: 10px; margin-bottom: 4px; }
+/* Three boards: two side by side, the odd one out (Bingo) full width below on phones; one row of three on wide screens. */
+.lb-grid > .lb-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (min-width: 640px) {
+  .lb-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lb-grid > .lb-card:last-child:nth-child(odd) { grid-column: auto; }
+}
 .lb-grid.has-open > .lb-card { grid-column: 1 / -1; }
 .lb-card.open { order: -1; }
 .lb-card:not(.open) { cursor: pointer; -webkit-tap-highlight-color: transparent; }

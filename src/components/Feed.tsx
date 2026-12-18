@@ -39,7 +39,7 @@ export async function setExcluded(table: string, id: string, next: boolean): Pro
 // columns; only one is open at a time (local UI state, not in the URL).
 // ---------------------------------------------------------------------
 const TOP_N = 3;
-type Board = 'dumplings' | 'bingo';
+type Board = 'dumplings' | 'rank' | 'bingo';
 
 interface RankRow {
   key: string; name: string; me: boolean; onClick?: () => void;
@@ -248,6 +248,16 @@ export function Feed({ playerId, admin, onEdited }: {
       sort: [-r.score, -r.total_dumplings, t(r.last_counted_at)], short: String(r.score), cells: [String(r.score)],
     }))
     .sort(bySort);
+  // Rank ranking (LB-R): most Dumpling XP (every counted dumpling, no per-restaurant cap) = highest stomach title first;
+  // then earliest to get there (last_counted_at). Same title scale as everywhere else (rankMax).
+  const xpRows: RankRow[] = (leaders ?? [])
+    .filter((r) => r.total_dumplings > 0)
+    .map((r) => ({
+      key: r.player_id, name: r.nickname, me: r.player_id === playerId, onClick: () => showPerson(r.player_id),
+      sort: [-r.total_dumplings, t(r.last_counted_at)], short: String(r.total_dumplings),
+      cells: [stomachTier(r.total_dumplings, rankMax).tier.name, String(r.total_dumplings)],
+    }))
+    .sort(bySort);
   const bingoRows: RankRow[] = standings
     .filter((s) => !s.excluded && s.completed > 0)
     .map((s) => ({
@@ -291,6 +301,10 @@ export function Feed({ playerId, admin, onEdited }: {
         <LeaderCard board="dumplings" title="🥟 Dumplings" rows={dumplingRows} open={openBoard === 'dumplings'} onToggle={() => toggleBoard('dumplings')}
           loading={leaders === null} empty="No dumplings yet. Be the first!" hint="Score = dumplings eaten, max 3 per restaurant. Tap a player to see their posts."
           cols={[{ label: 'Score', width: '3.6rem' }]} />
+        <LeaderCard board="rank" title="🏅 Rank" rows={xpRows} open={openBoard === 'rank'} onToggle={() => toggleBoard('rank')}
+          loading={leaders === null} empty="No dumplings yet. Be the first!"
+          hint={`Dumpling XP = every dumpling eaten (no per-restaurant cap). Titles scale to ${rankMax} XP. Tap a player to see their posts.`}
+          cols={[{ label: 'Title', width: '6.4rem' }, { label: 'XP', width: '2.8rem' }]} />
         <LeaderCard board="bingo" title="🎯 Bingo" rows={bingoRows} open={openBoard === 'bingo'} onToggle={() => toggleBoard('bingo')}
           empty="No bingo squares yet." hint="Tap a player to see their board."
           cols={[{ label: 'Bingos', width: '3.8rem' }, { label: 'Squares', width: '4.4rem' }]} />

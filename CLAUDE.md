@@ -97,7 +97,8 @@ Routes: `#home` (default) · `#log` · `#bingo` · `#board` (= "Leaderboard" tab
 - **Realtime:** components refetch on any change ("refetch, don't patch"); 30 s polling only while realtime is down.
 - Idempotent submits via `client_submission_id`.
 - **Leaderboard tiebreaks** (client, `Feed.tsx` `sort` arrays; identical arrays share a medal): Score board = score → XP
-  (total eaten) → earliest `leaderboard.last_counted_at`. Bingo board = rows (bingos) → squares → bonus challenges
+  (total eaten) → earliest `leaderboard.last_counted_at`. 🏅 Rank board = XP (`total_dumplings`, shows stomach title) →
+  earliest `last_counted_at`. Bingo board = rows (bingos) → squares → bonus challenges
   (`extras`) → earliest of the latest counted square/bonus (blackouts therefore rank first).
 - **Scoring (migration 010):** score = counted dumplings, max 3 per restaurant per player (all visits; restaurant matched by
   `restaurant_key()` = lower/trim/collapse spaces). Views only: `visit_scores` (visit's share, oldest visit first) and
