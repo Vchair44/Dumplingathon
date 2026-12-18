@@ -366,6 +366,17 @@ async def main():
             await pg.set_viewport_size({'width': w, 'height': 844}); await pg.wait_for_timeout(200)
             print('RK1 collapsed %d: card tops:' % w, [round((await x.bounding_box())['y']) for x in (dc, rc, bc)], '| overflow-x:', await pg.evaluate('document.documentElement.scrollWidth > innerWidth'))
             await pg.screenshot(path='tests/e2e/shots/lb_collapsed_%d.png' % w)
+        # LB-W desktop: each board, opened, spans the whole grid (was: Bingo stayed one column wide on PC).
+        for w in (1280, 700, 390):
+            await pg.set_viewport_size({'width': w, 'height': 900}); await pg.wait_for_timeout(200)
+            res = []
+            for card in (dc, rc, bc):
+                await card.click(); await pg.wait_for_timeout(250)
+                gw = (await pg.locator('.lb-grid').bounding_box())['width']; ow = (await pg.locator('.lb-card.open').bounding_box())['width']
+                res.append((await pg.locator('.lb-card.open').get_attribute('data-board'), round(ow), round(gw)))
+                if w == 1280: await pg.screenshot(path='tests/e2e/shots/lb_open_%s_1280.png' % res[-1][0])
+                await pg.locator('.lb-card.open .lb-head').click(); await pg.wait_for_timeout(200)
+            print('LB-W %d open card full width:' % w, all(o == g for _, o, g in res), res)
         await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(200)
         await dc.click(); await pg.wait_for_timeout(300)
         print('S5 score-only board: switch gone:', await pg.locator('.lb-card.open button:has-text("Most unique")').count() == 0,
