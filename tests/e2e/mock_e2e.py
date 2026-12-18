@@ -333,9 +333,9 @@ async def main():
         print('  side by side (score | rank):', abs(db['y'] - rb['y']) < 1 and db['x'] + db['width'] <= rb['x'] and rb['x'] + rb['width'] <= 390, '| widths:', round(db['width']), round(rb['width']),
               '| bingo below, full width:', bb['y'] > db['y'] + db['height'] - 1 and bb['width'] > db['width'] * 1.8, '| order:', await pg.locator('.lb-grid > .lb-card').evaluate_all('es => es.map(e => e.dataset.board)'))
         print('  collapsed rows (top3):', await dc.locator('li').count(), await bc.locator('li').count(), '| medals:', await dc.locator('.rank').all_inner_texts(), '| show all btn:', await pg.locator('text=/Show everyone/').count())
-        lw = dc.locator('.who', has_text='Bartholomew')
+        lw = dc.locator('.who-name', has_text='Bartholomew')
         print('  long nick ellipsized:', await lw.evaluate('e => [e.scrollWidth > e.clientWidth, getComputedStyle(e).textOverflow, e.clientWidth]'),
-              '| bingo long nick ellipsized:', await bc.locator('.who', has_text='Bartholomew').evaluate('e => e.scrollWidth > e.clientWidth'))
+              '| bingo long nick ellipsized:', await bc.locator('.who-name', has_text='Bartholomew').evaluate('e => e.scrollWidth > e.clientWidth'))
         await pg.screenshot(path='tests/e2e/shots/lb_collapsed.png')
         await dc.click(); await pg.wait_for_timeout(300)
         print('  expand dumplings: open:', await pg.locator('.lb-card.open').get_attribute('data-board'), '| rows:', await pg.locator('.lb-card.open .lb-rows li').count(),
@@ -597,6 +597,20 @@ async def main():
               '| board viewer opened:', await pg.locator('.sheet').count() > 0)
         await pg.screenshot(path='tests/e2e/shots/crown_tip_320.png')
         await pg.locator('.post .name-btn', has_text='Tess').first.click(); await pg.wait_for_timeout(400)
+        # CR3 the glow isn't clipped: no ancestor up to the card clips the crown's glow box (::before, inset -0.4em, x1.15).
+        CLIP = '''() => [...document.querySelectorAll('.crown')].map(c => {
+            const r = c.getBoundingClientRect(), pad = parseFloat(getComputedStyle(c).fontSize) * 0.4 * 1.15;
+            const g = {l: r.left - pad, t: r.top - pad, r: r.right + pad, b: r.bottom + pad};
+            for (let a = c.parentElement; a && a !== document.body; a = a.parentElement) {
+              const st = getComputedStyle(a); if (st.overflow === 'visible' && st.overflowX === 'visible' && st.overflowY === 'visible') continue;
+              const q = a.getBoundingClientRect(); if (g.l < q.left || g.t < q.top || g.r > q.right || g.b > q.bottom) return (a.className || a.tagName) + '';
+            } return null; }).filter(Boolean)'''
+        await pg.set_viewport_size({'width': 390, 'height': 844}); await pg.wait_for_timeout(300)
+        print('CR3 clipped glows (want []):', await pg.evaluate(CLIP), '| glow is gradient, no filter:', await pg.locator('.crown').first.evaluate('e => getComputedStyle(e, "::before").backgroundImage.startsWith("radial") && getComputedStyle(e).filter === "none"'))
+        for i, sel in enumerate(['.account-chip .crown', '.lb-card.open .lb-rows li .crown']):
+            await pg.locator(sel).first.evaluate('e => e.scrollIntoView({block: "center"})'); await pg.wait_for_timeout(150)
+            bb = await pg.locator(sel).first.bounding_box()
+            await pg.screenshot(path='tests/e2e/shots/crown_zoom_%d.png' % i, clip={'x': bb['x'] - 40, 'y': bb['y'] - 14, 'width': 120, 'height': bb['height'] + 28})
         print('CR1 player card crown:', await pg.locator('.person-card .crown').count(), '| feed title crown:', await pg.locator('.feed-title .crown').count())
         await pg.set_viewport_size({'width': 390, 'height': 844})
         # Lost blackout: one square denied -> crown gone, list locked, bonus kept.

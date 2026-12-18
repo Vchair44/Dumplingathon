@@ -79,7 +79,7 @@ function LeaderCard({ board, title, rows, cols, open, onToggle, loading, empty, 
             {ranked.slice(0, TOP_N).map((r) => (
               <li key={r.key} className={r.me ? 'me' : ''}>
                 <span className="rank">{medal(r.rank)}</span>
-                <span className="who" title={r.name}><CrownFor tier={r.crown} />{r.name}</span>
+                <span className="who" title={r.name}><CrownFor tier={r.crown} /><span className="who-name">{r.name}</span></span>
                 <span className="score">{r.short}</span>
               </li>
             ))}
@@ -106,7 +106,7 @@ function LeaderCard({ board, title, rows, cols, open, onToggle, loading, empty, 
               {ranked.map((r) => (
                 <li key={r.key} className={`lb-row ${r.me ? 'me' : ''} ${r.onClick ? 'tappable' : ''}`} style={grid} onClick={r.onClick}>
                   <span className="rank">{medal(r.rank)}</span>
-                  <span className="who" title={r.name}><CrownFor tier={r.crown} />{r.name}{r.me && ' (you)'}</span>
+                  <span className="who" title={r.name}><CrownFor tier={r.crown} /><span className="who-name">{r.name}{r.me && ' (you)'}</span></span>
                   {r.cells.map((c, i) => <span key={i} className="num-col">{c}</span>)}
                   {r.sub && <span className="lb-sub">{r.sub}</span>}
                 </li>

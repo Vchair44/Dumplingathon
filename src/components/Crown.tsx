@@ -37,7 +37,7 @@ export function Crown({ tier = 'gold' }: { tier?: CrownTier }) {
   return (
     <span ref={ref} className={`crown ${tier}`} role="img" aria-label={`${tier === 'gold' ? 'Gold' : 'Silver'} crown: ${tip}`}
       onClick={tap} onMouseEnter={show} onMouseLeave={() => setAt(null)}>
-      👑
+      <span className="crown-glyph" aria-hidden>👑</span>
       {/* Portal: the crown's CSS filter would otherwise make position: fixed relative to the crown (and grey the bubble). */}
       {at && createPortal(<span className="crown-tip" role="tooltip" style={{ left: at.x, top: at.y }}>{tip}</span>, document.body)}
     </span>
